@@ -1,0 +1,111 @@
+name: Publish ZTNA release
+
+on:
+  push:
+    paths:
+      - ".github/release-request"
+
+permissions:
+  contents: write
+
+jobs:
+  build-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git init --object-format=sha256 .
+          git remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          git fetch --no-tags --depth=1 origin "${GITHUB_SHA}"
+          git checkout --detach FETCH_HEAD
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.22"
+      - name: Build Linux gateway
+        env:
+          VERSION: v0.1.${{ github.run_number }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          for arch in amd64 arm64; do
+            GOOS=linux GOARCH="$arch" CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=${VERSION}" -o dist/iwebit-ztna ./cmd/iwebit-ztna
+            tar -C dist -czf "dist/iwebit-ztna_linux_${arch}.tar.gz" iwebit-ztna
+          done
+      - name: Build Windows ZIP
+        env:
+          VERSION: v0.1.${{ github.run_number }}
+        run: |
+          set -euo pipefail
+          GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=${VERSION}" -o dist/iwebit-ztna-client.exe ./cmd/iwebit-ztna-client
+          7z a dist/iwebit-ztna_windows_amd64.zip dist/iwebit-ztna-client.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ztna-release-linux-and-zip
+          path: |
+            dist/iwebit-ztna_linux_amd64.tar.gz
+            dist/iwebit-ztna_linux_arm64.tar.gz
+            dist/iwebit-ztna_windows_amd64.zip
+
+  build-msi:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git init --object-format=sha256 .
+          git remote add origin "https://x-access-token:$env:GH_TOKEN@github.com/$env:GITHUB_REPOSITORY.git"
+          git fetch --no-tags --depth=1 origin "$env:GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.22"
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.x"
+      - name: Build Windows MSI
+        shell: pwsh
+        env:
+          VERSION: v0.1.${{ github.run_number }}
+        run: |
+          $env:CGO_ENABLED = "0"
+          $productVersion = $env:VERSION.TrimStart("v")
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          go build -trimpath -ldflags "-s -w -X main.version=$env:VERSION" -o dist/iwebit-ztna-client.exe ./cmd/iwebit-ztna-client
+          dotnet tool install --global wix --version 4.0.6
+          wix extension add -g WixToolset.UI.wixext/4.0.6
+          wix build -arch x64 -ext WixToolset.UI.wixext -d AgentExe="dist/iwebit-ztna-client.exe" -d ProductVersion="$productVersion" -o dist/iwebit-ztna_windows_amd64.msi packaging/windows/iWebIT.Ztna.wxs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ztna-release-msi
+          path: dist/iwebit-ztna_windows_amd64.msi
+
+  publish:
+    needs: [build-linux, build-msi]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: ztna-release-linux-and-zip
+          path: dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: ztna-release-msi
+          path: dist
+      - name: Generate checksums
+        run: sha256sum dist/*.tar.gz dist/*.zip dist/*.msi > dist/checksums.txt
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v0.1.${{ github.run_number }}
+          name: iWebIT ZTNA v0.1.${{ github.run_number }}
+          generate_release_notes: true
+          files: |
+            dist/iwebit-ztna_linux_amd64.tar.gz
+            dist/iwebit-ztna_linux_arm64.tar.gz
+            dist/iwebit-ztna_windows_amd64.zip
+            dist/iwebit-ztna_windows_amd64.msi
+            dist/checksums.txt
