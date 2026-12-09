@@ -105,7 +105,7 @@ jobs:
           name: ztna-release-msi
           path: dist
       - name: Generate checksums
-        run: sha256sum dist/*.tar.gz dist/*.zip dist/*.msi > dist/checksums.txt
+        run: (cd dist && sha256sum *.tar.gz *.zip *.msi > checksums.txt)
       - uses: softprops/action-gh-release@v2
         with:
           files: |
