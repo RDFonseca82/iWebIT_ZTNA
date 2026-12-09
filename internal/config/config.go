@@ -10,39 +10,43 @@ import (
 )
 
 type Config struct {
-	ControlPlaneURL       string        `json:"control_plane_url"`
-	EnrollmentToken       string        `json:"enrollment_token"`
-	DataDir               string        `json:"data_dir"`
-	CredentialsPath       string        `json:"credentials_path"`
-	HeartbeatInterval     time.Duration `json:"heartbeat_interval"`
-	UpdateInterval        time.Duration `json:"update_interval"`
-	AutoUpdate            bool          `json:"auto_update"`
-	RestartAfterUpdate    bool          `json:"restart_after_update"`
-	GitHubRepository      string        `json:"github_repository"`
-	UpdateChannel         string        `json:"update_channel"`
-	Version               string        `json:"version"`
+	ControlPlaneURL       string        \`json:"control_plane_url"\`
+	EnrollmentToken       string        \`json:"enrollment_token"\`
+	EnrollmentIDSync      string        \`json:"enrollment_id_sync"\`
+	DataDir               string        \`json:"data_dir"\`
+	CredentialsPath       string        \`json:"credentials_path"\`
+	HeartbeatInterval     time.Duration \`json:"heartbeat_interval"\`
+	UpdateInterval        time.Duration \`json:"update_interval"\`
+	AutoUpdate            bool          \`json:"auto_update"\`
+	RestartAfterUpdate    bool          \`json:"restart_after_update"\`
+	GitHubRepository      string        \`json:"github_repository"\`
+	UpdateChannel         string        \`json:"update_channel"\`
+	Version               string        \`json:"version"\`
 }
 
 type Credentials struct {
-	ConnectorID       string `json:"connector_id"`
-	TenantID          string `json:"tenant_id"`
-	PrivateKeyPEM     string `json:"private_key_pem"`
-	CertificatePEM    string `json:"certificate_pem"`
-	CACertificatePEM  string `json:"ca_certificate_pem"`
+	ConnectorID       string \`json:"connector_id,omitempty"\`
+	TenantID          string \`json:"tenant_id,omitempty"\`
+	ConnectorKey      string \`json:"connector_key,omitempty"\`
+	IDSync            string \`json:"id_sync,omitempty"\`
+	APIKey            string \`json:"api_key,omitempty"\`
+	PrivateKeyPEM     string \`json:"private_key_pem,omitempty"\`
+	CertificatePEM    string \`json:"certificate_pem,omitempty"\`
+	CACertificatePEM  string \`json:"ca_certificate_pem,omitempty"\`
 }
 
 func Default() Config {
 	return Config{
 		ControlPlaneURL:    "https://portal.iwebit.pt",
-		DataDir:            "/var/lib/iwebit-ztna",
-		CredentialsPath:    "/var/lib/iwebit-ztna/credentials.json",
+		DataDir:           "/var/lib/iwebit-ztna",
+		CredentialsPath:   "/var/lib/iwebit-ztna/credentials.json",
 		HeartbeatInterval: 60 * time.Second,
-		UpdateInterval:     6 * time.Hour,
-		AutoUpdate:         true,
+		UpdateInterval:    6 * time.Hour,
+		AutoUpdate:        true,
 		RestartAfterUpdate: true,
-		GitHubRepository:   "RDFonseca82/iWebIT_ZTNA",
-		UpdateChannel:      "stable",
-		Version:            "dev",
+		GitHubRepository:  "RDFonseca82/iWebIT_ZTNA",
+		UpdateChannel:     "stable",
+		Version:           "dev",
 	}
 }
 
@@ -60,6 +64,7 @@ func Load() (Config, error) {
 
 	applyString(&cfg.ControlPlaneURL, "IWEBIT_ZTNA_CONTROL_PLANE_URL")
 	applyString(&cfg.EnrollmentToken, "IWEBIT_ZTNA_ENROLLMENT_TOKEN")
+	applyString(&cfg.EnrollmentIDSync, "IWEBIT_ZTNA_ID_SYNC")
 	applyString(&cfg.DataDir, "IWEBIT_ZTNA_DATA_DIR")
 	applyString(&cfg.CredentialsPath, "IWEBIT_ZTNA_CREDENTIALS_PATH")
 	applyString(&cfg.GitHubRepository, "IWEBIT_ZTNA_GITHUB_REPOSITORY")
@@ -92,7 +97,7 @@ func ReadCredentials(path string) (*Credentials, error) {
 	if err := json.Unmarshal(data, &credentials); err != nil {
 		return nil, err
 	}
-	if credentials.ConnectorID == "" || credentials.PrivateKeyPEM == "" {
+	if credentials.ConnectorKey == "" || credentials.IDSync == "" || credentials.APIKey == "" {
 		return nil, errors.New("credentials file is incomplete")
 	}
 	return &credentials, nil
