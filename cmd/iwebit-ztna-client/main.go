@@ -105,6 +105,10 @@ func main() {
 	updateStarted := false
 
 	for {
+		if err := client.Heartbeat(ctx, version); err != nil {
+			states <- tray.Disconnected
+			log.Printf("agent heartbeat failed: %v", err)
+		}
 		config, err := client.Config(ctx)
 		if err != nil {
 			states <- tray.Disconnected
