@@ -42,7 +42,7 @@ jobs:
           done
       - name: Build Windows client ZIP
         env:
-          VERSION: ${{ github.ref_name }}
+          VERSION: ${{ inputs.version || github.ref_name }}
         run: |
           set -euo pipefail
           GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=${VERSION}" -o "dist/iwebit-ztna-client.exe" ./cmd/iwebit-ztna-client
@@ -76,7 +76,7 @@ jobs:
       - name: Build Windows MSI
         shell: pwsh
         env:
-          VERSION: ${{ github.ref_name }}
+          VERSION: ${{ inputs.version || github.ref_name }}
         run: |
           $env:CGO_ENABLED = "0"
           $productVersion = $env:VERSION.TrimStart("v")
