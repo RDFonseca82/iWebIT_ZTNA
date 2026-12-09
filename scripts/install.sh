@@ -52,7 +52,12 @@ curl --fail --silent --show-error -L "$BASE_URL/$ASSET" -o "$TMP_DIR/$ASSET"
 curl --fail --silent --show-error -L "$BASE_URL/checksums.txt" -o "$TMP_DIR/checksums.txt"
 (
   cd "$TMP_DIR"
-  grep " $ASSET$" checksums.txt | sha256sum -c -
+  CHECKSUM_LINE="$(grep -E " (dist/)?${ASSET}$" checksums.txt | head -n 1 || true)"
+  if [[ -z "$CHECKSUM_LINE" ]]; then
+    echo "No checksum entry found for $ASSET." >&2
+    exit 1
+  fi
+  printf '%s\n' "$CHECKSUM_LINE" | sed 's#  dist/#  #' | sha256sum -c -
 )
 
 install -d -m 0750 /etc/iwebit-ztna /var/lib/iwebit-ztna
