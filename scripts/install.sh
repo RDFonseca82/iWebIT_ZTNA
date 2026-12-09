@@ -1,0 +1,76 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+REPOSITORY="${IWEBIT_ZTNA_GITHUB_REPOSITORY:-RDFonseca82/iWebIT_ZTNA}"
+VERSION="${IWEBIT_ZTNA_VERSION:-latest}"
+CONTROL_PLANE_URL="${IWEBIT_ZTNA_CONTROL_PLANE_URL:-https://portal.iwebit.pt}"
+ENROLLMENT_TOKEN="${IWEBIT_ZTNA_ENROLLMENT_TOKEN:-}"
+
+if [[ "${EUID}" -ne 0 ]]; then
+  echo "Run this installer as root." >&2
+  exit 1
+fi
+if [[ -z "${ENROLLMENT_TOKEN}" ]]; then
+  echo "Set IWEBIT_ZTNA_ENROLLMENT_TOKEN to the short-lived IdSync enrollment token." >&2
+  exit 1
+fi
+if ! command -v curl >/dev/null 2>&1 || ! command -v sha256sum >/dev/null 2>&1; then
+  echo "curl and sha256sum are required." >&2
+  exit 1
+fi
+
+case "$(uname -m)" in
+  x86_64) ARCH="amd64" ;;
+  aarch64|arm64) ARCH="arm64" ;;
+  *) echo "Unsupported architecture: $(uname -m)" >&2; exit 1 ;;
+esac
+
+if [[ "${VERSION}" == "latest" ]]; then
+  VERSION="$(curl --fail --silent --show-error \
+    -H 'Accept: application/vnd.github+json' \
+    "https://api.github.com/repos/${REPOSITORY}/releases/latest" | \
+    sed -n 's/.*"tag_name": "\([^"]*\)".*/\1/p' | head -n 1)"
+fi
+if [[ -z "${VERSION}" ]]; then
+  echo "No GitHub release was found." >&2
+  exit 1
+fi
+
+BASE_URL="https://github.com/${REPOSITORY}/releases/download/${VERSION}"
+ASSET="iwebit-ztna_linux_${ARCH}.tar.gz"
+TMP_DIR="$(mktemp -d)"
+trap 'rm -rf "${TMP_DIR}"' EXIT
+
+curl --fail --silent --show-error -L "${BASE_URL}/${ASSET}" -o "${TMP_DIR}/${ASSET}"
+curl --fail --silent --show-error -L "${BASE_URL}/checksums.txt" -o "${TMP_DIR}/checksums.txt"
+(
+  cd "${TMP_DIR}"
+  grep " ${ASSET}$" checksums.txt | sha256sum -c -
+)
+
+install -d -m 0750 /etc/iwebit-ztna /var/lib/iwebit-ztna
+tar -xzf "${TMP_DIR}/${ASSET}" -C "${TMP_DIR}"
+install -m 0755 "${TMP_DIR}/iwebit-ztna" /usr/bin/iwebit-ztna
+install -m 0644 systemd/iwebit-ztna.service /etc/systemd/system/iwebit-ztna.service 2>/dev/null || true
+
+cat > /etc/iwebit-ztna/agent.env <<EOF
+IWEBIT_ZTNA_CONTROL_PLANE_URL=${CONTROL_PLANE_URL}
+IWEBIT_ZTNA_ENROLLMENT_TOKEN=${ENROLLMENT_TOKEN}
+EOF
+chmod 0600 /etc/iwebit-ztna/agent.env
+
+systemctl daemon-reload
+systemctl enable --now iwebit-ztna
+
+for _ in $(seq 1 30); do
+  if [[ -s /var/lib/iwebit-ztna/credentials.json ]]; then
+    sed -i '/^IWEBIT_ZTNA_ENROLLMENT_TOKEN=/d' /etc/iwebit-ztna/agent.env
+    systemctl restart iwebit-ztna
+    echo "iWebIT ZTNA connector enrolled successfully."
+    exit 0
+  fi
+  sleep 2
+done
+
+echo "The connector did not complete enrollment. Check: journalctl -u iwebit-ztna" >&2
+exit 1
