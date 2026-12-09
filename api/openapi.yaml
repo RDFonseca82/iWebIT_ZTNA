@@ -70,8 +70,61 @@ paths:
       responses:
         "202":
           description: Accepted
+
+  /api/v1/ztna/client/login:
+    post:
+      summary: Start Windows client password and MFA authentication
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UserLoginRequest"
+      responses:
+        "202":
+          description: MFA challenge
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserChallenge"
+  /api/v1/ztna/client/mfa/request-sms:
+    post:
+      summary: Send the one-time MFA code through the iWebIT SMS gateway
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MfaRequest"
+      responses:
+        "200": { description: SMS queued }
+  /api/v1/ztna/client/mfa/verify:
+    post:
+      summary: Verify TOTP or SMS code and create a user session
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MfaVerifyRequest"
+      responses:
+        "200":
+          description: User session
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserSessionResponse"
+  /api/v1/ztna/client/config:
+    get:
+      summary: Read applications permitted by the authenticated Windows user
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200": { description: Effective ZTNA configuration }
 components:
   securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
     connectorHmac:
       type: apiKey
       in: header
@@ -144,3 +197,37 @@ components:
             update_channel: { type: string, enum: [stable, beta] }
             applications: { type: array, items: { type: object } }
             policies: { type: array, items: { type: object } }
+
+    UserLoginRequest:
+      type: object
+      required: [connector_key, username, password]
+      properties:
+        connector_key: { type: string }
+        username: { type: string }
+        password: { type: string, format: password }
+    UserChallenge:
+      type: object
+      properties:
+        challenge_token: { type: string, writeOnly: true }
+        method: { type: string, enum: [totp, sms] }
+        masked_mobile: { type: string, nullable: true }
+    MfaRequest:
+      type: object
+      required: [challenge_token]
+      properties:
+        challenge_token: { type: string, writeOnly: true }
+    MfaVerifyRequest:
+      type: object
+      required: [challenge_token, code]
+      properties:
+        challenge_token: { type: string, writeOnly: true }
+        code: { type: string }
+    UserSessionResponse:
+      type: object
+      properties:
+        success: { type: boolean }
+        session:
+          type: object
+          properties:
+            token: { type: string, writeOnly: true }
+            expires_at: { type: string, format: date-time }
