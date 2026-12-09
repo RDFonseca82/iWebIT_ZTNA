@@ -85,6 +85,12 @@ func EnrollWindowsAgent(ctx context.Context, baseURL, idSync, hostname, windowsU
 	return response.Agent, nil
 }
 
+func (c *UserClient) Heartbeat(ctx context.Context, version string) error {
+	return c.request(ctx, http.MethodPost, "/api/v1/ztna/client/heartbeat", map[string]string{
+		"agent_key": c.agentKey, "agent_secret": c.agentSecret, "agent_version": version,
+	}, nil, false)
+}
+
 func (c *UserClient) Login(ctx context.Context, username, password string) (UserLoginResponse, error) {
 	var response UserLoginResponse
 	body := map[string]string{
