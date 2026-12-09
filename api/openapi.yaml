@@ -71,6 +71,37 @@ paths:
         "202":
           description: Accepted
 
+  /api/v1/ztna/client/enroll:
+    post:
+      summary: Register a Windows ZTNA agent by company IdSync
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WindowsAgentEnrollmentRequest"
+      responses:
+        "201":
+          description: Windows agent identity in pending state
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WindowsAgentEnrollmentResponse"
+        "401":
+          description: Invalid company IdSync
+  /api/v1/ztna/client/heartbeat:
+    post:
+      summary: Report Windows ZTNA agent liveness
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WindowsAgentHeartbeatRequest"
+      responses:
+        "200": { description: Heartbeat accepted }
+        "403": { description: Agent is blocked or not associated }
+
   /api/v1/ztna/client/login:
     post:
       summary: Start Windows client password and MFA authentication
@@ -198,9 +229,34 @@ components:
             applications: { type: array, items: { type: object } }
             policies: { type: array, items: { type: object } }
 
+    WindowsAgentEnrollmentRequest:
+      type: object
+      required: [id_sync, hostname]
+      properties:
+        id_sync: { type: string }
+        hostname: { type: string }
+        windows_user: { type: string, nullable: true }
+        agent_version: { type: string }
+    WindowsAgentEnrollmentResponse:
+      type: object
+      properties:
+        success: { type: boolean }
+        agent:
+          type: object
+          properties:
+            agent_key: { type: string }
+            agent_secret: { type: string, writeOnly: true }
+            status: { type: string, enum: [pending, active] }
+    WindowsAgentHeartbeatRequest:
+      type: object
+      required: [agent_key, agent_secret, agent_version]
+      properties:
+        agent_key: { type: string }
+        agent_secret: { type: string, writeOnly: true }
+        agent_version: { type: string }
     UserLoginRequest:
       type: object
-      required: [connector_key, username, password]
+      required: [agent_key, agent_secret, username, password]
       properties:
         connector_key: { type: string }
         username: { type: string }
