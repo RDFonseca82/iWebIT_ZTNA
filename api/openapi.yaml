@@ -1,40 +1,14 @@
 openapi: 3.0.3
 info:
-  title: iWebIT ZTNA Control Plane API
-  version: 0.1.0
-  description: Initial contract for licensing, IdSync enrollment and Linux connector lifecycle.
+  title: iWebIT ZTNA Connector API
+  version: 0.2.0
+  description: Portal-driven IdSync enrollment and HMAC-authenticated connector configuration.
 servers:
   - url: https://portal.iwebit.pt
 paths:
-  /api/v1/tenants/{tenantId}/modules/ztna:
-    get:
-      summary: Read the tenant ZTNA entitlement
-      parameters:
-        - name: tenantId
-          in: path
-          required: true
-          schema: { type: string }
-      responses:
-        "200":
-          description: Entitlement
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Entitlement"
-  /api/v1/ztna/connectors/enrollment-tokens:
+  /api/v1/ztna/enroll:
     post:
-      summary: Create a single-use connector enrollment token
-      security: [{ bearerAuth: [] }]
-      responses:
-        "201":
-          description: Enrollment token
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/EnrollmentToken"
-  /api/v1/ztna/connectors/enroll:
-    post:
-      summary: Enroll a Linux connector using a short-lived IdSync-bound token
+      summary: Enroll a Linux connector with a single-use token and company IdSync
       requestBody:
         required: true
         content:
@@ -43,20 +17,34 @@ paths:
               $ref: "#/components/schemas/EnrollmentRequest"
       responses:
         "201":
-          description: Connector certificate
+          description: Connector credential
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/EnrollmentResponse"
-  /api/v1/ztna/connectors/{connectorId}/heartbeat:
-    post:
-      summary: Update connector liveness and observed endpoint
-      security: [{ mutualTLS: [] }]
+        "401":
+          description: Invalid, expired or already used token
+  /api/v1/ztna/connectors/{connectorKey}/config:
+    get:
+      summary: Read the Portal-controlled connector configuration
+      security: [{ connectorHmac: [] }]
       parameters:
-        - name: connectorId
-          in: path
-          required: true
-          schema: { type: string }
+        - $ref: "#/components/parameters/ConnectorKey"
+        - $ref: "#/components/parameters/ConnectorHeaders"
+      responses:
+        "200":
+          description: Configuration
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConfigResponse"
+  /api/v1/ztna/connectors/{connectorKey}/heartbeat:
+    post:
+      summary: Report connector liveness and observed public endpoint
+      security: [{ connectorHmac: [] }]
+      parameters:
+        - $ref: "#/components/parameters/ConnectorKey"
+        - $ref: "#/components/parameters/ConnectorHeaders"
       requestBody:
         required: true
         content:
@@ -65,103 +53,94 @@ paths:
               $ref: "#/components/schemas/HeartbeatRequest"
       responses:
         "200":
-          description: Endpoint state
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/HeartbeatResponse"
-  /api/v1/ztna/connectors/{connectorId}/endpoint:
-    get:
-      summary: Read the current connector endpoint or relay
-      security: [{ bearerAuth: [] }]
-      parameters:
-        - name: connectorId
-          in: path
-          required: true
-          schema: { type: string }
-      responses:
-        "200":
-          description: Current endpoint
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Endpoint"
-  /api/v1/ztna/connectors/{connectorId}/revoke:
+          description: Current configuration revision
+  /api/v1/ztna/connectors/{connectorKey}/audit:
     post:
-      summary: Revoke a connector
-      security: [{ bearerAuth: [] }]
+      summary: Submit a connector audit event
+      security: [{ connectorHmac: [] }]
       parameters:
-        - name: connectorId
-          in: path
-          required: true
-          schema: { type: string }
+        - $ref: "#/components/parameters/ConnectorKey"
+        - $ref: "#/components/parameters/ConnectorHeaders"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AuditRequest"
       responses:
-        "204":
-          description: Revoked
+        "202":
+          description: Accepted
 components:
   securitySchemes:
-    bearerAuth:
-      type: http
-      scheme: bearer
-    mutualTLS:
-      type: mutualTLS
+    connectorHmac:
+      type: apiKey
+      in: header
+      name: X-IWebIT-Signature
+      description: HMAC-SHA256 with the issued connector secret. The remaining X-IWebIT-* headers are required.
+  parameters:
+    ConnectorKey:
+      name: connectorKey
+      in: path
+      required: true
+      schema: { type: string }
+    ConnectorHeaders:
+      name: X-IWebIT-Connector
+      in: header
+      required: true
+      schema: { type: string }
   schemas:
-    Entitlement:
-      type: object
-      required: [module, enabled, status]
-      properties:
-        module: { type: string, example: ztna }
-        enabled: { type: boolean }
-        status: { type: string, enum: [active, suspended, expired] }
-        expires_at: { type: string, format: date-time, nullable: true }
-        limits: { type: object, additionalProperties: { type: integer } }
-    EnrollmentToken:
-      type: object
-      required: [token, expires_at, tenant_id]
-      properties:
-        token: { type: string }
-        tenant_id: { type: string }
-        expires_at: { type: string, format: date-time }
     EnrollmentRequest:
       type: object
-      required: [token, csr_pem, public_key, agent_version]
+      required: [token, name, id_sync]
       properties:
         token: { type: string, writeOnly: true }
-        csr_pem: { type: string, writeOnly: true }
-        public_key: { type: string, writeOnly: true }
+        name: { type: string }
+        id_sync: { type: string }
+        public_key: { type: string, nullable: true }
         agent_version: { type: string }
     EnrollmentResponse:
       type: object
-      required: [connector_id, tenant_id, certificate_pem]
       properties:
-        connector_id: { type: string }
-        tenant_id: { type: string }
-        certificate_pem: { type: string, writeOnly: true }
-        ca_certificate_pem: { type: string, writeOnly: true }
+        success: { type: boolean }
+        connector:
+          type: object
+          required: [connector_key, api_key, id_sync, company_id]
+          properties:
+            connector_key: { type: string }
+            api_key: { type: string, writeOnly: true }
+            id_sync: { type: string }
+            company_id: { type: integer }
+        control_plane_url: { type: string, format: uri }
     HeartbeatRequest:
       type: object
-      required: [connector_id, tenant_id, agent_version, platform]
+      required: [agent_version, transport]
       properties:
-        connector_id: { type: string }
-        tenant_id: { type: string }
+        public_port: { type: integer, minimum: 1, maximum: 65535 }
         agent_version: { type: string }
-        platform: { type: string }
-    HeartbeatResponse:
-      type: object
-      properties:
-        status: { type: string }
-        observed_public_ip: { type: string }
-        observed_port: { type: integer }
-        endpoint_revision: { type: integer, format: int64 }
-        endpoint_expires_at: { type: string, format: date-time }
         transport: { type: string, enum: [direct, relay, pending] }
-        next_heartbeat_seconds: { type: integer }
-    Endpoint:
+        config_revision: { type: integer, format: int64 }
+        error: { type: string }
+    AuditRequest:
+      type: object
+      required: [event_type]
+      properties:
+        event_type: { type: string }
+        decision: { type: string }
+        application_id: { type: integer }
+        user_subject: { type: string }
+        details: { type: string }
+    ConfigResponse:
       type: object
       properties:
-        connector_id: { type: string }
-        public_ip: { type: string }
-        public_port: { type: integer }
-        relay_url: { type: string }
-        revision: { type: integer, format: int64 }
-        expires_at: { type: string, format: date-time }
+        success: { type: boolean }
+        config:
+          type: object
+          properties:
+            revision: { type: integer, format: int64 }
+            relay_url: { type: string, nullable: true }
+            direct_enabled: { type: boolean }
+            heartbeat_seconds: { type: integer }
+            auto_update_enabled: { type: boolean }
+            update_channel: { type: string, enum: [stable, beta] }
+            applications: { type: array, items: { type: object } }
+            policies: { type: array, items: { type: object } }
