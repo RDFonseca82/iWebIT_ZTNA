@@ -23,7 +23,8 @@ type lastInputInfo struct {
 
 func IdleDuration() time.Duration {
 	info := lastInputInfo{cbSize: uint32(unsafe.Sizeof(lastInputInfo{}))}
-	if _, _, err := getLastInputInfo.Call(uintptr(unsafe.Pointer(&info))); err != windows.ERROR_SUCCESS {
+	ret, _, _ := getLastInputInfo.Call(uintptr(unsafe.Pointer(&info)))
+	if ret == 0 {
 		return 0
 	}
 	tick, _, _ := getTickCount64.Call()
