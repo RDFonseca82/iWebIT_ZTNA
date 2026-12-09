@@ -13,7 +13,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/RDFonseca82/iWebIT_ZTNA/internal/activity"\n\t"github.com/RDFonseca82/iWebIT_ZTNA/internal/bootstrap"
+	"github.com/RDFonseca82/iWebIT_ZTNA/internal/activity"
+	"github.com/RDFonseca82/iWebIT_ZTNA/internal/bootstrap"
 	"github.com/RDFonseca82/iWebIT_ZTNA/internal/controlplane"
 	"github.com/RDFonseca82/iWebIT_ZTNA/internal/tray"
 	"github.com/RDFonseca82/iWebIT_ZTNA/internal/updates"
