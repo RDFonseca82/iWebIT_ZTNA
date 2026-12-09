@@ -20,7 +20,7 @@ import (
 var version = "dev"
 
 func main() {
-	baseURL := strings.TrimSpace(os.Getenv("IWEBIT_ZTNA_CONTROL_PLANE_URL"))
+	baseURL := "https://agent.iwebit.app/"
 	connectorKey := strings.TrimSpace(os.Getenv("IWEBIT_ZTNA_CONNECTOR_KEY"))
 	if baseURL == "" || connectorKey == "" {
 		log.Fatal("IWEBIT_ZTNA_CONTROL_PLANE_URL and IWEBIT_ZTNA_CONNECTOR_KEY are required")
