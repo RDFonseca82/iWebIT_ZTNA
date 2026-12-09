@@ -25,9 +25,32 @@ var version = "dev"
 
 func main() {
 	baseURL := "https://agent.iwebit.app/"
-	connectorKey := bootstrap.ConnectorKey()
-	if connectorKey == "" {
-		log.Fatal("IWEBIT_ZTNA_CONNECTOR_KEY is required")
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	agentKey, agentSecret := bootstrap.AgentIdentity()
+	if agentKey == "" || agentSecret == "" {
+		idSync := bootstrap.IdSync()
+		if idSync == "" {
+			log.Fatal("IWEBIT_ZTNA_ID_SYNC is required for first registration")
+		}
+		hostname, _ := os.Hostname()
+		identity, err := controlplane.EnrollWindowsAgent(ctx, baseURL, idSync, hostname, os.Getenv("USERNAME"), version)
+		if err != nil {
+			log.Fatal(err)
+		}
+		if err := bootstrap.SaveAgentIdentity(identity.AgentKey, identity.AgentSecret); err != nil {
+			log.Printf("warning: could not persist Windows agent identity: %v", err)
+		}
+		agentKey, agentSecret = identity.AgentKey, identity.AgentSecret
+		if identity.Status != "active" {
+			log.Fatalf("Agente Windows registado e pendente de associação a uma gateway no Portal (estado: %s)", identity.Status)
+		}
+	}
+
+	client, err := controlplane.NewUserClient(baseURL, agentKey, agentSecret)
+	if err != nil {
+		log.Fatal(err)
 	}
 
 	states := make(chan tray.State, 4)
@@ -41,20 +64,12 @@ func main() {
 		username = prompt("Utilizador ZTNA: ")
 	}
 	password := os.Getenv("IWEBIT_ZTNA_PASSWORD")
-	var err error
 	if password == "" {
 		password, err = readSecret("Password ZTNA: ")
 		if err != nil {
 			log.Fatal(err)
 		}
 	}
-
-	client, err := controlplane.NewUserClient(baseURL, connectorKey)
-	if err != nil {
-		log.Fatal(err)
-	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
 
 	login, err := client.Login(ctx, username, password)
 	if err != nil {
