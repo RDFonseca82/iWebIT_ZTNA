@@ -15,19 +15,48 @@ const agentKeyEnvironment = "IWEBIT_ZTNA_AGENT_KEY"
 const agentSecretEnvironment = "IWEBIT_ZTNA_AGENT_SECRET"
 
 func ConnectorKey() string {
-	if value := strings.TrimSpace(os.Getenv(connectorKeyEnvironment)); value != "" {
+	return strings.TrimSpace(os.Getenv(connectorKeyEnvironment))
+}
+
+func IdSync() string {
+	if value := strings.TrimSpace(os.Getenv(idSyncEnvironment)); value != "" {
 		return value
 	}
+	return registryValue("IdSync")
+}
 
-	key, err := registry.OpenKey(registry.LOCAL_MACHINE, `SOFTWARE\iWebIT\ZTNA`, registry.QUERY_VALUE)
+func AgentIdentity() (string, string) {
+	key := strings.TrimSpace(os.Getenv(agentKeyEnvironment))
+	secret := strings.TrimSpace(os.Getenv(agentSecretEnvironment))
+	if key != "" && secret != "" {
+		return key, secret
+	}
+	return registryValue("AgentKey"), registryValue("AgentSecret")
+}
+
+func SaveAgentIdentity(agentKey, agentSecret string) error {
+	key, _, err := registry.CreateKey(registry.CURRENT_USER, `Software\iWebIT\ZTNA`, registry.SET_VALUE)
 	if err != nil {
-		return ""
+		return err
 	}
 	defer key.Close()
-
-	value, _, err := key.GetStringValue("ConnectorKey")
-	if err != nil {
-		return ""
+	if err := key.SetStringValue("AgentKey", strings.TrimSpace(agentKey)); err != nil {
+		return err
 	}
-	return strings.TrimSpace(value)
+	return key.SetStringValue("AgentSecret", strings.TrimSpace(agentSecret))
+}
+
+func registryValue(name string) string {
+	for _, root := range []registry.Key{registry.CURRENT_USER, registry.LOCAL_MACHINE} {
+		key, err := registry.OpenKey(root, `Software\iWebIT\ZTNA`, registry.QUERY_VALUE)
+		if err != nil {
+			continue
+		}
+		value, _, err := key.GetStringValue(name)
+		key.Close()
+		if err == nil {
+			return strings.TrimSpace(value)
+		}
+	}
+	return ""
 }
