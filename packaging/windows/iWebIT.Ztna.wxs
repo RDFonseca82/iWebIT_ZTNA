@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
-      xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
+     >
   <Package
       Name="iWebIT ZTNA Agent"
       Manufacturer="iWebIT"
@@ -42,15 +42,8 @@
     <Component Id="AgentSettings" Directory="ZTNAFOLDER" Guid="*">
       <RegistryKey Root="HKLM" Key="Software\iWebIT\ZTNA">
         <RegistryValue Name="InstallFolder" Type="string" Value="[ZTNAFOLDER]" KeyPath="yes" />
+        <RegistryValue Name="ConnectorKey" Type="string" Value="[CONNECTOR_KEY]" />
       </RegistryKey>
-      <util:Environment
-          Id="ConnectorKeyEnvironment"
-          Name="IWEBIT_ZTNA_CONNECTOR_KEY"
-          Value="[CONNECTOR_KEY]"
-          Action="set"
-          Part="all"
-          Permanent="no"
-          System="yes" />
     </Component>
 
     <Component Id="AgentShortcuts" Directory="ZTNAFOLDER" Guid="*">
