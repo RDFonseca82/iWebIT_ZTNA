@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"log"
 	"os"
-	"runtime"
 	"time"
 
 	"github.com/RDFonseca82/iWebIT_ZTNA/internal/config"
@@ -150,5 +149,3 @@ func (a *Agent) heartbeatInterval() time.Duration {
 	return a.config.HeartbeatInterval
 }
 
-var _ = runtime.GOOS
-var _ = runtime.GOARCH
