@@ -1,0 +1,7 @@
+bin/
+dist/
+*.pem
+*.key
+*.crt
+*.log
+.env
