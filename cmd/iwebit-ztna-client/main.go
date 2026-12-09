@@ -13,7 +13,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/RDFonseca82/iWebIT_ZTNA/internal/activity"
+	"github.com/RDFonseca82/iWebIT_ZTNA/internal/activity"\n\t"github.com/RDFonseca82/iWebIT_ZTNA/internal/bootstrap"
 	"github.com/RDFonseca82/iWebIT_ZTNA/internal/controlplane"
 	"github.com/RDFonseca82/iWebIT_ZTNA/internal/tray"
 	"github.com/RDFonseca82/iWebIT_ZTNA/internal/updates"
@@ -24,7 +24,7 @@ var version = "dev"
 
 func main() {
 	baseURL := "https://agent.iwebit.app/"
-	connectorKey := strings.TrimSpace(os.Getenv("IWEBIT_ZTNA_CONNECTOR_KEY"))
+	connectorKey := bootstrap.ConnectorKey()
 	if connectorKey == "" {
 		log.Fatal("IWEBIT_ZTNA_CONNECTOR_KEY is required")
 	}
