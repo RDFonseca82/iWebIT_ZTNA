@@ -21,8 +21,7 @@ O transporte de dados permanece `pending` nesta etapa; o relay/túnel de dados d
 O Portal deve fornecer o token e o IdSync corretos. Exemplo:
 
 ```bash
-sudo IWEBIT_ZTNA_CONTROL_PLANE_URL='https://portal.iwebit.pt' \
-  IWEBIT_ZTNA_ID_SYNC='IDSYNC_DA_EMPRESA' \
+sudo   IWEBIT_ZTNA_ID_SYNC='IDSYNC_DA_EMPRESA' \
   IWEBIT_ZTNA_ENROLLMENT_TOKEN='TOKEN_DE_USO_UNICO' \
   bash install.sh
 ```
@@ -31,8 +30,7 @@ Para utilizar diretamente o repositório:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/RDFonseca82/iWebIT_ZTNA/main/scripts/install.sh -o /tmp/iwebit-ztna-install.sh
-sudo IWEBIT_ZTNA_CONTROL_PLANE_URL='https://portal.iwebit.pt' \
-  IWEBIT_ZTNA_ID_SYNC='IDSYNC_DA_EMPRESA' \
+sudo   IWEBIT_ZTNA_ID_SYNC='IDSYNC_DA_EMPRESA' \
   IWEBIT_ZTNA_ENROLLMENT_TOKEN='TOKEN_DE_USO_UNICO' \
   bash /tmp/iwebit-ztna-install.sh
 rm -f /tmp/iwebit-ztna-install.sh
@@ -71,7 +69,7 @@ A release Windows publica `iwebit-ztna_windows_amd64.zip`. O cliente pede userna
 Variáveis mínimas:
 
 ```powershell
-$env:IWEBIT_ZTNA_CONTROL_PLANE_URL='https://portal.iwebit.pt'
+$env:IWEBIT_ZTNA_CONTROL_PLANE_URL='https://agent.iwebit.app/'
 $env:IWEBIT_ZTNA_CONNECTOR_KEY='ztna_...'
 $env:IWEBIT_ZTNA_USERNAME='utilizador-windows'
 .\iwebit-ztna-client.exe
