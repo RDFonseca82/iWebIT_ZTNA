@@ -16,6 +16,7 @@ import (
 	"github.com/RDFonseca82/iWebIT_ZTNA/internal/activity"
 	"github.com/RDFonseca82/iWebIT_ZTNA/internal/bootstrap"
 	"github.com/RDFonseca82/iWebIT_ZTNA/internal/controlplane"
+	"github.com/RDFonseca82/iWebIT_ZTNA/internal/logbuffer"
 	"github.com/RDFonseca82/iWebIT_ZTNA/internal/tray"
 	"github.com/RDFonseca82/iWebIT_ZTNA/internal/updates"
 	"golang.org/x/term"
@@ -52,6 +53,15 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	runtimeLogs := logbuffer.New(runtimeLogPath())
+	record := func(severity, eventType, message string) {
+		if err := runtimeLogs.Add(logbuffer.Event{
+			Severity: severity, EventType: eventType, Message: message, OccurredAt: time.Now().UTC(),
+		}); err != nil {
+			log.Printf("runtime log buffer write failed: %v", err)
+		}
+	}
+	record("info", "agent.started", "Agente ZTNA iniciado")
 
 	states := make(chan tray.State, 4)
 	changePassword := make(chan struct{}, 1)
@@ -73,6 +83,7 @@ func main() {
 
 	login, err := client.Login(ctx, username, password)
 	if err != nil {
+		record("error", "agent.login_failed", err.Error())
 		log.Fatal(err)
 	}
 	if !login.MFARequired {
@@ -92,6 +103,7 @@ func main() {
 	}
 	session, err := client.VerifyMFA(ctx, login.ChallengeToken, strings.TrimSpace(code))
 	if err != nil {
+		record("error", "agent.mfa_failed", err.Error())
 		log.Fatal(err)
 	}
 	if err := saveSession(session); err != nil {
@@ -99,27 +111,35 @@ func main() {
 	}
 
 	states <- tray.Connected
-	log.Printf("ZTNA Windows client authenticated; session expires at %s", session.ExpiresAt)
+	record("info", "agent.authenticated", "Sessão ZTNA autenticada")
+	log.Printf("ZTNA client authenticated; session expires at %s", session.ExpiresAt)
 	ticker := time.NewTicker(60 * time.Second)
 	defer ticker.Stop()
 	updateStarted := false
+	lastLogFlush := time.Now()
 
 	for {
 		if err := client.Heartbeat(ctx, version); err != nil {
 			states <- tray.Disconnected
+			record("error", "agent.heartbeat_failed", err.Error())
 			log.Printf("agent heartbeat failed: %v", err)
+		} else {
+			record("info", "agent.heartbeat", "Heartbeat enviado")
 		}
 		config, err := client.Config(ctx)
 		if err != nil {
 			states <- tray.Disconnected
+			record("error", "agent.config_read_failed", err.Error())
 			log.Printf("configuration read failed: %v", err)
 		} else {
 			states <- tray.Connected
+			record("info", "agent.config_refreshed", "Configuração ZTNA atualizada")
 			log.Printf("Portal revision=%d permitted_applications=%d relay=%s", config.Revision, len(config.Applications), config.RelayURL)
 			if config.InactivityTimeoutMinutes > 0 &&
 				activity.IdleDuration() >= time.Duration(config.InactivityTimeoutMinutes)*time.Minute {
 				_ = client.Logout(context.Background())
 				states <- tray.Inactive
+				record("warning", "agent.inactivity_disconnect", fmt.Sprintf("ZTNA desligado por inatividade após %d minutos", config.InactivityTimeoutMinutes))
 				log.Printf("ZTNA desligado por inatividade após %d minutos", config.InactivityTimeoutMinutes)
 				return
 			}
@@ -134,12 +154,21 @@ func main() {
 				}).RunWindowsClient(ctx)
 			}
 		}
+		if time.Since(lastLogFlush) >= 5*time.Minute {
+			if err := runtimeLogs.Flush(ctx, 100, client.Logs); err != nil {
+				log.Printf("runtime log batch upload failed: %v", err)
+			} else {
+				lastLogFlush = time.Now()
+			}
+		}
 
 		select {
 		case <-changePassword:
 			if err := changePasswordFlow(ctx, client); err != nil {
+				record("error", "agent.password_change_failed", err.Error())
 				log.Printf("alteração de password falhou: %v", err)
 			} else {
+				record("info", "agent.password_changed", "Password ZTNA alterada")
 				log.Println("password ZTNA alterada com sucesso")
 			}
 		case <-quitAgent:
@@ -196,6 +225,14 @@ func readSecret(label string) (string, error) {
 	value, err := term.ReadPassword(int(os.Stdin.Fd()))
 	fmt.Println()
 	return string(value), err
+}
+
+func runtimeLogPath() string {
+	dir, err := os.UserConfigDir()
+	if err != nil {
+		return filepath.Join(os.TempDir(), "iwebit-ztna-runtime-logs.jsonl")
+	}
+	return filepath.Join(dir, "iWebIT", "ZTNA", "runtime-logs.jsonl")
 }
 
 func saveSession(session controlplane.UserSession) error {
