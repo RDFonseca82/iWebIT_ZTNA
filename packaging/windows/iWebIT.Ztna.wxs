@@ -48,7 +48,7 @@
             Value="[CONNECTOR_KEY]"
             Action="set"
             Part="all"
-            Permanent="yes"
+            Permanent="no"
             System="yes" />
       </Component>
 
