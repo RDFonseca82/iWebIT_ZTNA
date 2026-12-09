@@ -1,17 +1,18 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-REPOSITORY="${IWEBIT_ZTNA_GITHUB_REPOSITORY:-RDFonseca82/iWebIT_ZTNA}"
-VERSION="${IWEBIT_ZTNA_VERSION:-latest}"
-CONTROL_PLANE_URL="${IWEBIT_ZTNA_CONTROL_PLANE_URL:-https://portal.iwebit.pt}"
-ENROLLMENT_TOKEN="${IWEBIT_ZTNA_ENROLLMENT_TOKEN:-}"
+REPOSITORY="\${IWEBIT_ZTNA_GITHUB_REPOSITORY:-RDFonseca82/iWebIT_ZTNA}"
+VERSION="\${IWEBIT_ZTNA_VERSION:-latest}"
+CONTROL_PLANE_URL="\${IWEBIT_ZTNA_CONTROL_PLANE_URL:-https://portal.iwebit.pt}"
+ENROLLMENT_TOKEN="\${IWEBIT_ZTNA_ENROLLMENT_TOKEN:-}"
+ID_SYNC="\${IWEBIT_ZTNA_ID_SYNC:-}"
 
-if [[ "${EUID}" -ne 0 ]]; then
+if [[ "\${EUID}" -ne 0 ]]; then
   echo "Run this installer as root." >&2
   exit 1
 fi
-if [[ -z "${ENROLLMENT_TOKEN}" ]]; then
-  echo "Set IWEBIT_ZTNA_ENROLLMENT_TOKEN to the short-lived IdSync enrollment token." >&2
+if [[ -z "\${ENROLLMENT_TOKEN}" || -z "\${ID_SYNC}" ]]; then
+  echo "Set IWEBIT_ZTNA_ENROLLMENT_TOKEN and IWEBIT_ZTNA_ID_SYNC from the iWebIT Portal." >&2
   exit 1
 fi
 if ! command -v curl >/dev/null 2>&1 || ! command -v sha256sum >/dev/null 2>&1; then
@@ -19,38 +20,38 @@ if ! command -v curl >/dev/null 2>&1 || ! command -v sha256sum >/dev/null 2>&1; 
   exit 1
 fi
 
-case "$(uname -m)" in
+case "\$(uname -m)" in
   x86_64) ARCH="amd64" ;;
   aarch64|arm64) ARCH="arm64" ;;
-  *) echo "Unsupported architecture: $(uname -m)" >&2; exit 1 ;;
+  *) echo "Unsupported architecture: \$(uname -m)" >&2; exit 1 ;;
 esac
 
-if [[ "${VERSION}" == "latest" ]]; then
-  VERSION="$(curl --fail --silent --show-error \
+if [[ "\${VERSION}" == "latest" ]]; then
+  VERSION="\$(curl --fail --silent --show-error \
     -H 'Accept: application/vnd.github+json' \
-    "https://api.github.com/repos/${REPOSITORY}/releases/latest" | \
+    "https://api.github.com/repos/\${REPOSITORY}/releases/latest" | \
     sed -n 's/.*"tag_name": "\([^"]*\)".*/\1/p' | head -n 1)"
 fi
-if [[ -z "${VERSION}" ]]; then
+if [[ -z "\${VERSION}" ]]; then
   echo "No GitHub release was found." >&2
   exit 1
 fi
 
-BASE_URL="https://github.com/${REPOSITORY}/releases/download/${VERSION}"
-ASSET="iwebit-ztna_linux_${ARCH}.tar.gz"
-TMP_DIR="$(mktemp -d)"
-trap 'rm -rf "${TMP_DIR}"' EXIT
+BASE_URL="https://github.com/\${REPOSITORY}/releases/download/\${VERSION}"
+ASSET="iwebit-ztna_linux_\${ARCH}.tar.gz"
+TMP_DIR="\$(mktemp -d)"
+trap 'rm -rf "\${TMP_DIR}"' EXIT
 
-curl --fail --silent --show-error -L "${BASE_URL}/${ASSET}" -o "${TMP_DIR}/${ASSET}"
-curl --fail --silent --show-error -L "${BASE_URL}/checksums.txt" -o "${TMP_DIR}/checksums.txt"
+curl --fail --silent --show-error -L "\${BASE_URL}/\${ASSET}" -o "\${TMP_DIR}/\${ASSET}"
+curl --fail --silent --show-error -L "\${BASE_URL}/checksums.txt" -o "\${TMP_DIR}/checksums.txt"
 (
-  cd "${TMP_DIR}"
-  grep " ${ASSET}$" checksums.txt | sha256sum -c -
+  cd "\${TMP_DIR}"
+  grep " \${ASSET}$" checksums.txt | sha256sum -c -
 )
 
 install -d -m 0750 /etc/iwebit-ztna /var/lib/iwebit-ztna
-tar -xzf "${TMP_DIR}/${ASSET}" -C "${TMP_DIR}"
-install -m 0755 "${TMP_DIR}/iwebit-ztna" /usr/bin/iwebit-ztna
+tar -xzf "\${TMP_DIR}/\${ASSET}" -C "\${TMP_DIR}"
+install -m 0755 "\${TMP_DIR}/iwebit-ztna" /usr/bin/iwebit-ztna
 
 cat > /etc/systemd/system/iwebit-ztna.service <<'UNIT'
 [Unit]
@@ -75,14 +76,14 @@ EnvironmentFile=-/etc/iwebit-ztna/agent.env
 WantedBy=multi-user.target
 UNIT
 
-printf 'IWEBIT_ZTNA_CONTROL_PLANE_URL=%s\nIWEBIT_ZTNA_ENROLLMENT_TOKEN=%s\n' \
-  "${CONTROL_PLANE_URL}" "${ENROLLMENT_TOKEN}" > /etc/iwebit-ztna/agent.env
+printf 'IWEBIT_ZTNA_CONTROL_PLANE_URL=%s\nIWEBIT_ZTNA_ID_SYNC=%s\nIWEBIT_ZTNA_ENROLLMENT_TOKEN=%s\n' \
+  "\${CONTROL_PLANE_URL}" "\${ID_SYNC}" "\${ENROLLMENT_TOKEN}" > /etc/iwebit-ztna/agent.env
 chmod 0600 /etc/iwebit-ztna/agent.env
 
 systemctl daemon-reload
 systemctl enable --now iwebit-ztna
 
-for _ in $(seq 1 30); do
+for _ in \$(seq 1 30); do
   if [[ -s /var/lib/iwebit-ztna/credentials.json ]]; then
     sed -i '/^IWEBIT_ZTNA_ENROLLMENT_TOKEN=/d' /etc/iwebit-ztna/agent.env
     systemctl restart iwebit-ztna
