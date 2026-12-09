@@ -14,9 +14,16 @@ import (
 
 type UserClient struct {
 	baseURL      string
-	connectorKey string
+	agentKey     string
+	agentSecret  string
 	http         *http.Client
 	token        string
+}
+
+type AgentEnrollment struct {
+	AgentKey    string `json:"agent_key"`
+	AgentSecret string `json:"agent_secret"`
+	Status      string `json:"status"`
 }
 
 type UserLoginResponse struct {
@@ -44,20 +51,51 @@ type UserConfig struct {
 	Policies          []map[string]any `json:"policies"`
 }
 
-func NewUserClient(baseURL, connectorKey string) (*UserClient, error) {
+func NewUserClient(baseURL, agentKey string, agentSecret ...string) (*UserClient, error) {
 	baseURL = strings.TrimRight(strings.TrimSpace(baseURL), "/")
-	connectorKey = strings.TrimSpace(connectorKey)
-	if baseURL == "" || connectorKey == "" {
-		return nil, errors.New("control plane URL and connector key are required")
+	agentKey = strings.TrimSpace(agentKey)
+	if baseURL == "" || agentKey == "" {
+		return nil, errors.New("control plane URL and agent key are required")
 	}
-	return &UserClient{baseURL: baseURL, connectorKey: connectorKey, http: &http.Client{Timeout: 30 * time.Second}}, nil
+	secret := ""
+	if len(agentSecret) > 0 {
+		secret = strings.TrimSpace(agentSecret[0])
+	}
+	return &UserClient{baseURL: baseURL, agentKey: agentKey, agentSecret: secret, http: &http.Client{Timeout: 30 * time.Second}}, nil
+}
+
+func EnrollWindowsAgent(ctx context.Context, baseURL, idSync, hostname, windowsUser, version string) (AgentEnrollment, error) {
+	baseURL = strings.TrimRight(strings.TrimSpace(baseURL), "/")
+	if baseURL == "" || strings.TrimSpace(idSync) == "" {
+		return AgentEnrollment{}, errors.New("control plane URL and IdSync are required")
+	}
+	client := &UserClient{baseURL: baseURL, http: &http.Client{Timeout: 30 * time.Second}}
+	var response struct {
+		Agent AgentEnrollment `json:"agent"`
+	}
+	if err := client.request(ctx, http.MethodPost, "/api/v1/ztna/client/enroll", map[string]string{
+		"id_sync": strings.TrimSpace(idSync), "hostname": strings.TrimSpace(hostname),
+		"windows_user": strings.TrimSpace(windowsUser), "agent_version": strings.TrimSpace(version),
+	}, &response, false); err != nil {
+		return response.Agent, err
+	}
+	if response.Agent.AgentKey == "" || response.Agent.AgentSecret == "" {
+		return response.Agent, errors.New("Portal did not return a Windows agent identity")
+	}
+	return response.Agent, nil
 }
 
 func (c *UserClient) Login(ctx context.Context, username, password string) (UserLoginResponse, error) {
 	var response UserLoginResponse
-	err := c.request(ctx, http.MethodPost, "/api/v1/ztna/client/login", map[string]string{
-		"connector_key": c.connectorKey, "username": username, "password": password,
-	}, &response, false)
+	body := map[string]string{
+		"agent_key": c.agentKey, "username": username, "password": password,
+	}
+	if c.agentSecret != "" {
+		body["agent_secret"] = c.agentSecret
+	} else {
+		body["connector_key"] = c.agentKey
+	}
+	err := c.request(ctx, http.MethodPost, "/api/v1/ztna/client/login", body, &response, false)
 	return response, err
 }
 
