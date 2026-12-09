@@ -40,7 +40,7 @@ A release publica `iwebit-ztna_windows_amd64.msi` (recomendado) e `iwebit-ztna_w
 Instalação silenciosa:
 
 ```powershell
-msiexec /i iwebit-ztna_windows_amd64.msi /qn /norestart CONNECTOR_KEY=ztna_...
+msiexec /i iwebit-ztna_windows_amd64.msi /qn /norestart IDSYNC=IDSYNC_DA_EMPRESA
 ```
 
 Depois, o agente usa o endpoint fixo, pede utilizador/password e exige Google Authenticator ou SMS antes de iniciar a sessão ZTNA.
@@ -48,7 +48,7 @@ Depois, o agente usa o endpoint fixo, pede utilizador/password e exige Google Au
 Para desenvolvimento ou instalação manual:
 
 ```powershell
-$env:IWEBIT_ZTNA_CONNECTOR_KEY='ztna_...'
+$env:IWEBIT_ZTNA_ID_SYNC='IDSYNC_DA_EMPRESA'
 $env:IWEBIT_ZTNA_USERNAME='utilizador-windows'
 .\iwebit-ztna-client.exe
 ```
