@@ -30,15 +30,31 @@ jobs:
         run: GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go test -c ./cmd/iwebit-ztna-client -o /tmp/iwebit-ztna-client.test.exe
       - name: Compile Linux gateway
         run: GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build ./cmd/iwebit-ztna
+
+
+  windows-msi:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository (SHA-256 object format)
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git init --object-format=sha256 .
+          git remote add origin "https://x-access-token:$env:GH_TOKEN@github.com/$env:GITHUB_REPOSITORY.git"
+          git fetch --no-tags --depth=1 origin "$env:GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.22"
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: "8.x"
       - name: Build Windows MSI
+        shell: pwsh
         run: |
-          set -euo pipefail
-          mkdir -p dist
-          GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -o dist/iwebit-ztna-client.exe ./cmd/iwebit-ztna-client
+          $env:CGO_ENABLED = "0"
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          go build -trimpath -o dist/iwebit-ztna-client.exe ./cmd/iwebit-ztna-client
           dotnet tool install --global wix --version 4.0.6
-          export PATH="$PATH:$HOME/.dotnet/tools"
-          wix extension add -g WixToolset.Util.wixext/4.0.6
-          wix build -arch x64 -d AgentExe="dist/iwebit-ztna-client.exe" -d ProductVersion="0.1.0" -ext WixToolset.Util.wixext -o dist/iwebit-ztna_windows_amd64.msi packaging/windows/iWebIT.Ztna.wxs
+          wix build -arch x64 -d AgentExe="dist/iwebit-ztna-client.exe" -d ProductVersion="0.1.0" -o dist/iwebit-ztna_windows_amd64.msi packaging/windows/iWebIT.Ztna.wxs
