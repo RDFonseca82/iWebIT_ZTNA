@@ -1,6 +1,6 @@
 name: CI
 
-# MSI validation runs on a native Windows runner with WiX v4 UI.
+# MSI validation runs on a native Windows runner with WiX v4 UI and IdSync bootstrap.
 
 on:
   push:
