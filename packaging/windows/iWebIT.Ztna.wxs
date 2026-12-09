@@ -78,12 +78,12 @@
       <DialogRef Id="VerifyReadyDlg" />
       <DialogRef Id="ProgressDlg" />
       <DialogRef Id="ExitDialog" />
-      <Publish Dialog="WelcomeDlg" Control="Next" Event="NewDialog" Value="ZtnaIdentityDlg">1</Publish>
-      <Publish Dialog="ZtnaIdentityDlg" Control="Back" Event="NewDialog" Value="WelcomeDlg">1</Publish>
-      <Publish Dialog="ZtnaIdentityDlg" Control="Next" Event="NewDialog" Value="VerifyReadyDlg">IDSYNC</Publish>
-      <Publish Dialog="ZtnaIdentityDlg" Control="Next" Event="SpawnDialog" Value="ErrorDlg">NOT IDSYNC</Publish>
-      <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="ZtnaIdentityDlg">1</Publish>
-      <Publish Dialog="ExitDialog" Control="Finish" Event="EndDialog" Value="Return" Order="999">1</Publish>
+      <Publish Dialog="WelcomeDlg" Control="Next" Event="NewDialog" Value="ZtnaIdentityDlg" Condition="1" />
+      <Publish Dialog="ZtnaIdentityDlg" Control="Back" Event="NewDialog" Value="WelcomeDlg" Condition="1" />
+      <Publish Dialog="ZtnaIdentityDlg" Control="Next" Event="NewDialog" Value="VerifyReadyDlg" Condition="IDSYNC" />
+      <Publish Dialog="ZtnaIdentityDlg" Control="Next" Event="SpawnDialog" Value="ErrorDlg" Condition="NOT IDSYNC" />
+      <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="ZtnaIdentityDlg" Condition="1" />
+      <Publish Dialog="ExitDialog" Control="Finish" Event="EndDialog" Value="Return" Order="999" Condition="1" />
     </UI>
     <UIRef Id="WixUI_Common" />
   </Fragment>
