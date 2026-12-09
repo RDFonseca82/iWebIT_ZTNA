@@ -37,7 +37,7 @@ type Credentials struct {
 
 func Default() Config {
 	return Config{
-		ControlPlaneURL:    "https://portal.iwebit.pt",
+		ControlPlaneURL:    "https://agent.iwebit.app/",
 		DataDir:           "/var/lib/iwebit-ztna",
 		CredentialsPath:   "/var/lib/iwebit-ztna/credentials.json",
 		HeartbeatInterval: 60 * time.Second,
@@ -62,7 +62,6 @@ func Load() (Config, error) {
 		}
 	}
 
-	applyString(&cfg.ControlPlaneURL, "IWEBIT_ZTNA_CONTROL_PLANE_URL")
 	applyString(&cfg.EnrollmentToken, "IWEBIT_ZTNA_ENROLLMENT_TOKEN")
 	applyString(&cfg.EnrollmentIDSync, "IWEBIT_ZTNA_ID_SYNC")
 	applyString(&cfg.DataDir, "IWEBIT_ZTNA_DATA_DIR")
