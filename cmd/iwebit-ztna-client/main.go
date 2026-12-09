@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"os"
@@ -12,7 +13,9 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/RDFonseca82/iWebIT_ZTNA/internal/activity"
 	"github.com/RDFonseca82/iWebIT_ZTNA/internal/controlplane"
+	"github.com/RDFonseca82/iWebIT_ZTNA/internal/tray"
 	"github.com/RDFonseca82/iWebIT_ZTNA/internal/updates"
 	"golang.org/x/term"
 )
@@ -22,9 +25,16 @@ var version = "dev"
 func main() {
 	baseURL := "https://agent.iwebit.app/"
 	connectorKey := strings.TrimSpace(os.Getenv("IWEBIT_ZTNA_CONNECTOR_KEY"))
-	if baseURL == "" || connectorKey == "" {
-		log.Fatal("IWEBIT_ZTNA_CONTROL_PLANE_URL and IWEBIT_ZTNA_CONNECTOR_KEY are required")
+	if connectorKey == "" {
+		log.Fatal("IWEBIT_ZTNA_CONNECTOR_KEY is required")
 	}
+
+	states := make(chan tray.State, 4)
+	changePassword := make(chan struct{}, 1)
+	quitAgent := make(chan struct{}, 1)
+	go tray.Run(states, changePassword, quitAgent)
+	states <- tray.Inactive
+
 	username := strings.TrimSpace(os.Getenv("IWEBIT_ZTNA_USERNAME"))
 	if username == "" {
 		username = prompt("Utilizador ZTNA: ")
@@ -72,16 +82,27 @@ func main() {
 		log.Printf("warning: could not save session metadata: %v", err)
 	}
 
+	states <- tray.Connected
 	log.Printf("ZTNA Windows client authenticated; session expires at %s", session.ExpiresAt)
 	ticker := time.NewTicker(60 * time.Second)
 	defer ticker.Stop()
 	updateStarted := false
+
 	for {
 		config, err := client.Config(ctx)
 		if err != nil {
+			states <- tray.Disconnected
 			log.Printf("configuration read failed: %v", err)
 		} else {
+			states <- tray.Connected
 			log.Printf("Portal revision=%d permitted_applications=%d relay=%s", config.Revision, len(config.Applications), config.RelayURL)
+			if config.InactivityTimeoutMinutes > 0 &&
+				activity.IdleDuration() >= time.Duration(config.InactivityTimeoutMinutes)*time.Minute {
+				_ = client.Logout(context.Background())
+				states <- tray.Inactive
+				log.Printf("ZTNA desligado por inatividade após %d minutos", config.InactivityTimeoutMinutes)
+				return
+			}
 			if config.AutoUpdateEnabled && !updateStarted {
 				updateStarted = true
 				go updates.New(updates.Config{
@@ -93,13 +114,44 @@ func main() {
 				}).RunWindowsClient(ctx)
 			}
 		}
+
 		select {
+		case <-changePassword:
+			if err := changePasswordFlow(ctx, client); err != nil {
+				log.Printf("alteração de password falhou: %v", err)
+			} else {
+				log.Println("password ZTNA alterada com sucesso")
+			}
+		case <-quitAgent:
+			_ = client.Logout(context.Background())
+			states <- tray.Inactive
+			return
 		case <-ctx.Done():
 			_ = client.Logout(context.Background())
+			states <- tray.Inactive
 			return
 		case <-ticker.C:
 		}
 	}
+}
+
+func changePasswordFlow(ctx context.Context, client *controlplane.UserClient) error {
+	current, err := readSecret("Password atual: ")
+	if err != nil {
+		return err
+	}
+	next, err := readSecret("Nova password: ")
+	if err != nil {
+		return err
+	}
+	confirmation, err := readSecret("Confirmar nova password: ")
+	if err != nil {
+		return err
+	}
+	if next == "" || next != confirmation {
+		return errors.New("as passwords novas não coincidem ou estão vazias")
+	}
+	return client.ChangePassword(ctx, current, next)
 }
 
 func envOrDefault(key, fallback string) string {
