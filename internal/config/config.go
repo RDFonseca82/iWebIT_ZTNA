@@ -10,29 +10,29 @@ import (
 )
 
 type Config struct {
-	ControlPlaneURL       string        \`json:"control_plane_url"\`
-	EnrollmentToken       string        \`json:"enrollment_token"\`
-	EnrollmentIDSync      string        \`json:"enrollment_id_sync"\`
-	DataDir               string        \`json:"data_dir"\`
-	CredentialsPath       string        \`json:"credentials_path"\`
-	HeartbeatInterval     time.Duration \`json:"heartbeat_interval"\`
-	UpdateInterval        time.Duration \`json:"update_interval"\`
-	AutoUpdate            bool          \`json:"auto_update"\`
-	RestartAfterUpdate    bool          \`json:"restart_after_update"\`
-	GitHubRepository      string        \`json:"github_repository"\`
-	UpdateChannel         string        \`json:"update_channel"\`
-	Version               string        \`json:"version"\`
+	ControlPlaneURL       string        `json:"control_plane_url"`
+	EnrollmentToken       string        `json:"enrollment_token"`
+	EnrollmentIDSync      string        `json:"enrollment_id_sync"`
+	DataDir               string        `json:"data_dir"`
+	CredentialsPath       string        `json:"credentials_path"`
+	HeartbeatInterval     time.Duration `json:"heartbeat_interval"`
+	UpdateInterval        time.Duration `json:"update_interval"`
+	AutoUpdate            bool          `json:"auto_update"`
+	RestartAfterUpdate    bool          `json:"restart_after_update"`
+	GitHubRepository      string        `json:"github_repository"`
+	UpdateChannel         string        `json:"update_channel"`
+	Version               string        `json:"version"`
 }
 
 type Credentials struct {
-	ConnectorID       string \`json:"connector_id,omitempty"\`
-	TenantID          string \`json:"tenant_id,omitempty"\`
-	ConnectorKey      string \`json:"connector_key,omitempty"\`
-	IDSync            string \`json:"id_sync,omitempty"\`
-	APIKey            string \`json:"api_key,omitempty"\`
-	PrivateKeyPEM     string \`json:"private_key_pem,omitempty"\`
-	CertificatePEM    string \`json:"certificate_pem,omitempty"\`
-	CACertificatePEM  string \`json:"ca_certificate_pem,omitempty"\`
+	ConnectorID       string `json:"connector_id,omitempty"`
+	TenantID          string `json:"tenant_id,omitempty"`
+	ConnectorKey      string `json:"connector_key,omitempty"`
+	IDSync            string `json:"id_sync,omitempty"`
+	APIKey            string `json:"api_key,omitempty"`
+	PrivateKeyPEM     string `json:"private_key_pem,omitempty"`
+	CertificatePEM    string `json:"certificate_pem,omitempty"`
+	CACertificatePEM  string `json:"ca_certificate_pem,omitempty"`
 }
 
 func Default() Config {
