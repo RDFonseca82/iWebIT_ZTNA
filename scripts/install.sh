@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-REPOSITORY="$IWEBIT_ZTNA_GITHUB_REPOSITORY"
+REPOSITORY="$(printenv IWEBIT_ZTNA_GITHUB_REPOSITORY || true)"
 if [[ -z "$REPOSITORY" ]]; then
   REPOSITORY="RDFonseca82/iWebIT_ZTNA"
 fi
-VERSION="$IWEBIT_ZTNA_VERSION"
+VERSION="$(printenv IWEBIT_ZTNA_VERSION || true)"
 if [[ -z "$VERSION" ]]; then
   VERSION="latest"
 fi
 CONTROL_PLANE_URL="https://agent.iwebit.app/"
-ENROLLMENT_TOKEN="$IWEBIT_ZTNA_ENROLLMENT_TOKEN"
-ID_SYNC="$IWEBIT_ZTNA_ID_SYNC"
+ENROLLMENT_TOKEN="$(printenv IWEBIT_ZTNA_ENROLLMENT_TOKEN || true)"
+ID_SYNC="$(printenv IWEBIT_ZTNA_ID_SYNC || true)"
 
 if [[ "$EUID" -ne 0 ]]; then
   echo "Run this installer as root." >&2
