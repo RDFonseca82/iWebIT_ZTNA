@@ -16,9 +16,7 @@
     <Property Id="IDSYNC" Secure="yes" />
 
     <StandardDirectory Id="ProgramFiles64Folder">
-      <Directory Id="INSTALLFOLDER" Name="iWebIT">
-        <Directory Id="ZTNAFOLDER" Name="ZTNA" />
-      </Directory>
+      <Directory Id="ZTNAFOLDER" Name="iWebIT ZTNA" />
     </StandardDirectory>
 
     <StandardDirectory Id="ProgramMenuFolder">
