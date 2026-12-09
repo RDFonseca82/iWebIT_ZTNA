@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/RDFonseca82/iWebIT_ZTNA/internal/controlplane"
+	"github.com/RDFonseca82/iWebIT_ZTNA/internal/updates"
 	"golang.org/x/term"
 )
 
@@ -74,12 +75,23 @@ func main() {
 	log.Printf("ZTNA Windows client authenticated; session expires at %s", session.ExpiresAt)
 	ticker := time.NewTicker(60 * time.Second)
 	defer ticker.Stop()
+	updateStarted := false
 	for {
 		config, err := client.Config(ctx)
 		if err != nil {
 			log.Printf("configuration read failed: %v", err)
 		} else {
 			log.Printf("Portal revision=%d permitted_applications=%d relay=%s", config.Revision, len(config.Applications), config.RelayURL)
+			if config.AutoUpdateEnabled && !updateStarted {
+				updateStarted = true
+				go updates.New(updates.Config{
+					Repository:  envOrDefault("IWEBIT_ZTNA_GITHUB_REPOSITORY", "RDFonseca82/iWebIT_ZTNA"),
+					Channel:     config.UpdateChannel,
+					Interval:    6 * time.Hour,
+					RestartAfter: true,
+					Version:     version,
+				}).RunWindowsClient(ctx)
+			}
 		}
 		select {
 		case <-ctx.Done():
@@ -88,6 +100,13 @@ func main() {
 		case <-ticker.C:
 		}
 	}
+}
+
+func envOrDefault(key, fallback string) string {
+	if value := strings.TrimSpace(os.Getenv(key)); value != "" {
+		return value
+	}
+	return fallback
 }
 
 func prompt(label string) string {
