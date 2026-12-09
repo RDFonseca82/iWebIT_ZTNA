@@ -28,43 +28,43 @@ type HMACClient struct {
 
 type EnrollmentResponse struct {
 	Connector struct {
-		ConnectorKey string \`json:"connector_key"\`
-		APIKey       string \`json:"api_key"\`
-		IDSync       string \`json:"id_sync"\`
-		CompanyID    int    \`json:"company_id"\`
-	} \`json:"connector"\`
-	ControlPlaneURL string \`json:"control_plane_url"\`
+		ConnectorKey string `json:"connector_key"`
+		APIKey       string `json:"api_key"`
+		IDSync       string `json:"id_sync"`
+		CompanyID    int    `json:"company_id"`
+	} `json:"connector"`
+	ControlPlaneURL string `json:"control_plane_url"`
 }
 
 type PortalConfig struct {
-	Revision          int64            \`json:"revision"\`
-	RelayURL          string           \`json:"relay_url"\`
-	DirectEnabled     bool             \`json:"direct_enabled"\`
-	HeartbeatSeconds  int              \`json:"heartbeat_seconds"\`
-	AutoUpdateEnabled bool             \`json:"auto_update_enabled"\`
-	UpdateChannel     string           \`json:"update_channel"\`
-	Applications      []map[string]any \`json:"applications"\`
-	Policies          []map[string]any \`json:"policies"\`
+	Revision          int64            `json:"revision"`
+	RelayURL          string           `json:"relay_url"`
+	DirectEnabled     bool             `json:"direct_enabled"`
+	HeartbeatSeconds  int              `json:"heartbeat_seconds"`
+	AutoUpdateEnabled bool             `json:"auto_update_enabled"`
+	UpdateChannel     string           `json:"update_channel"`
+	Applications      []map[string]any `json:"applications"`
+	Policies          []map[string]any `json:"policies"`
 }
 
 type heartbeatRequest struct {
-	PublicPort     int    \`json:"public_port,omitempty"\`
-	AgentVersion   string \`json:"agent_version"\`
-	Transport      string \`json:"transport"\`
-	ConfigRevision int64  \`json:"config_revision,omitempty"\`
-	Error          string \`json:"error,omitempty"\`
+	PublicPort     int    `json:"public_port,omitempty"`
+	AgentVersion   string `json:"agent_version"`
+	Transport      string `json:"transport"`
+	ConfigRevision int64  `json:"config_revision,omitempty"`
+	Error          string `json:"error,omitempty"`
 }
 
 type heartbeatResponse struct {
-	ConfigRevision int64 \`json:"config_revision"\`
+	ConfigRevision int64 `json:"config_revision"`
 }
 
 type auditRequest struct {
-	EventType     string \`json:"event_type"\`
-	Decision      string \`json:"decision,omitempty"\`
-	ApplicationID int    \`json:"application_id,omitempty"\`
-	UserSubject   string \`json:"user_subject,omitempty"\`
-	Details       string \`json:"details,omitempty"\`
+	EventType     string `json:"event_type"`
+	Decision      string `json:"decision,omitempty"`
+	ApplicationID int    `json:"application_id,omitempty"`
+	UserSubject   string `json:"user_subject,omitempty"`
+	Details       string `json:"details,omitempty"`
 }
 
 func NewHMACClient(baseURL, connectorKey, idSync, apiKey string) (*HMACClient, error) {
@@ -83,8 +83,8 @@ func NewHMACClient(baseURL, connectorKey, idSync, apiKey string) (*HMACClient, e
 
 func (c *HMACClient) Config(ctx context.Context) (PortalConfig, error) {
 	var response struct {
-		Success bool         \`json:"success"\`
-		Config  PortalConfig \`json:"config"\`
+		Success bool         `json:"success"`
+		Config  PortalConfig `json:"config"`
 	}
 	if err := c.doJSON(ctx, http.MethodGet, "/api/v1/ztna/connectors/"+c.connectorKey+"/config", nil, &response); err != nil {
 		return response.Config, err
