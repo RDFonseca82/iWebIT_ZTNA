@@ -38,6 +38,7 @@ type UserConfig struct {
 	DirectEnabled     bool             `json:"direct_enabled"`
 	HeartbeatSeconds  int              `json:"heartbeat_seconds"`
 	AutoUpdateEnabled bool             `json:"auto_update_enabled"`
+	InactivityTimeoutMinutes int        `json:"inactivity_timeout_minutes"`
 	UpdateChannel     string           `json:"update_channel"`
 	Applications      []map[string]any `json:"applications"`
 	Policies          []map[string]any `json:"policies"`
