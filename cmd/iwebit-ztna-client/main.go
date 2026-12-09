@@ -1,0 +1,124 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"log"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/RDFonseca82/iWebIT_ZTNA/internal/controlplane"
+	"golang.org/x/term"
+)
+
+var version = "dev"
+
+func main() {
+	baseURL := strings.TrimSpace(os.Getenv("IWEBIT_ZTNA_CONTROL_PLANE_URL"))
+	connectorKey := strings.TrimSpace(os.Getenv("IWEBIT_ZTNA_CONNECTOR_KEY"))
+	if baseURL == "" || connectorKey == "" {
+		log.Fatal("IWEBIT_ZTNA_CONTROL_PLANE_URL and IWEBIT_ZTNA_CONNECTOR_KEY are required")
+	}
+	username := strings.TrimSpace(os.Getenv("IWEBIT_ZTNA_USERNAME"))
+	if username == "" {
+		username = prompt("Utilizador ZTNA: ")
+	}
+	password := os.Getenv("IWEBIT_ZTNA_PASSWORD")
+	var err error
+	if password == "" {
+		password, err = readSecret("Password ZTNA: ")
+		if err != nil {
+			log.Fatal(err)
+		}
+	}
+
+	client, err := controlplane.NewUserClient(baseURL, connectorKey)
+	if err != nil {
+		log.Fatal(err)
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	login, err := client.Login(ctx, username, password)
+	if err != nil {
+		log.Fatal(err)
+	}
+	if !login.MFARequired {
+		log.Fatal("Portal did not require MFA; refusing password-only ZTNA access")
+	}
+	if login.Method == "sms" {
+		if err := client.RequestSMS(ctx, login.ChallengeToken); err != nil {
+			log.Fatal(err)
+		}
+		fmt.Println("Código MFA enviado por SMS.")
+	} else {
+		fmt.Println("Introduza o código do Google Authenticator.")
+	}
+	code, err := readSecret("Código MFA: ")
+	if err != nil {
+		log.Fatal(err)
+	}
+	session, err := client.VerifyMFA(ctx, login.ChallengeToken, strings.TrimSpace(code))
+	if err != nil {
+		log.Fatal(err)
+	}
+	if err := saveSession(session); err != nil {
+		log.Printf("warning: could not save session metadata: %v", err)
+	}
+
+	log.Printf("ZTNA Windows client authenticated; session expires at %s", session.ExpiresAt)
+	ticker := time.NewTicker(60 * time.Second)
+	defer ticker.Stop()
+	for {
+		config, err := client.Config(ctx)
+		if err != nil {
+			log.Printf("configuration read failed: %v", err)
+		} else {
+			log.Printf("Portal revision=%d permitted_applications=%d relay=%s", config.Revision, len(config.Applications), config.RelayURL)
+		}
+		select {
+		case <-ctx.Done():
+			_ = client.Logout(context.Background())
+			return
+		case <-ticker.C:
+		}
+	}
+}
+
+func prompt(label string) string {
+	fmt.Print(label)
+	var value string
+	_, _ = fmt.Scanln(&value)
+	return strings.TrimSpace(value)
+}
+
+func readSecret(label string) (string, error) {
+	fmt.Print(label)
+	if !term.IsTerminal(int(os.Stdin.Fd())) {
+		return "", fmt.Errorf("interactive terminal is required for password/MFA input")
+	}
+	value, err := term.ReadPassword(int(os.Stdin.Fd()))
+	fmt.Println()
+	return string(value), err
+}
+
+func saveSession(session controlplane.UserSession) error {
+	dir, err := os.UserConfigDir()
+	if err != nil {
+		return err
+	}
+	dir = filepath.Join(dir, "iWebIT", "ZTNA")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return err
+	}
+	data, err := json.MarshalIndent(session, "", "  ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(dir, "session.json"), data, 0600)
+}
