@@ -13,7 +13,6 @@
     <MajorUpgrade DowngradeErrorMessage="Já está instalada uma versão mais recente do iWebIT ZTNA Agent." />
     <MediaTemplate EmbedCab="yes" />
 
-    <Property Id="CONNECTOR_KEY" Secure="yes" />
     <Property Id="IDSYNC" Secure="yes" />
 
     <StandardDirectory Id="ProgramFiles64Folder">
@@ -43,7 +42,6 @@
     <Component Id="AgentSettings" Directory="ZTNAFOLDER" Guid="*">
       <RegistryKey Root="HKLM" Key="Software\iWebIT\ZTNA">
         <RegistryValue Name="InstallFolder" Type="string" Value="[ZTNAFOLDER]" KeyPath="yes" />
-        <RegistryValue Name="ConnectorKey" Type="string" Value="[CONNECTOR_KEY]" />
         <RegistryValue Name="IdSync" Type="string" Value="[IDSYNC]" />
       </RegistryKey>
     </Component>
