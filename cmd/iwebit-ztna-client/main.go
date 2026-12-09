@@ -32,7 +32,6 @@ func main() {
 	agentKey, agentSecret := bootstrap.AgentIdentity()
 	idSync := configuredIdSync()
 	if agentKey == "" || agentSecret == "" {
-		if idSync == ""
 		if idSync == "" {
 			log.Fatal("IWEBIT_ZTNA_ID_SYNC is required for first registration")
 		}
