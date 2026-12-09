@@ -50,13 +50,15 @@ func (a *Agent) Run(ctx context.Context) error {
 	}
 
 	portalConfig, err := client.Config(ctx)
+	portalConfigLoaded := false
 	if err != nil {
 		log.Printf("initial Portal configuration read failed: %v", err)
 	} else {
+		portalConfigLoaded = true
 		a.applyPortalConfig(portalConfig)
 	}
 
-	if a.config.AutoUpdate {
+	if portalConfigLoaded && a.config.AutoUpdate {
 		updater := updates.New(updates.Config{
 			Repository:  a.config.GitHubRepository,
 			Channel:     a.config.UpdateChannel,
