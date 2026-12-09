@@ -39,7 +39,7 @@
       </ComponentGroup>
 
       <Component Id="AgentSettings" Directory="ZTNAFOLDER" Guid="*">
-        <RegistryKey Root="HKLM" Key="SoftwareiWebITZTNA">
+        <RegistryKey Root="HKLM" Key="Software\\iWebIT\\ZTNA">
           <RegistryValue Name="InstallFolder" Type="string" Value="[ZTNAFOLDER]" KeyPath="yes" />
         </RegistryKey>
         <util:Environment
@@ -61,7 +61,7 @@
             Target="[!AgentExecutableFile]"
             WorkingDirectory="ZTNAFOLDER" />
         <RemoveFolder Id="RemoveApplicationProgramsFolder" Directory="APPLICATIONPROGRAMSFOLDER" On="uninstall" />
-        <RegistryValue Root="HKLM" Key="SoftwareiWebITZTNA" Name="StartMenuShortcut" Type="integer" Value="1" KeyPath="yes" />
+        <RegistryValue Root="HKLM" Key="Software\\iWebIT\\ZTNA" Name="StartMenuShortcut" Type="integer" Value="1" KeyPath="yes" />
       </Component>
     </Fragment>
   </Package>
