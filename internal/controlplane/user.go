@@ -96,6 +96,14 @@ func (c *UserClient) Logout(ctx context.Context) error {
 	return c.request(ctx, http.MethodPost, "/api/v1/ztna/client/logout", nil, nil, true)
 }
 
+func (c *UserClient) ChangePassword(ctx context.Context, currentPassword, newPassword string) error {
+	return c.request(ctx, http.MethodPost, "/api/v1/ztna/client/password", map[string]string{
+		"current_password": currentPassword,
+		"new_password": newPassword,
+		"new_password_confirmation": newPassword,
+	}, nil, true)
+}
+
 func (c *UserClient) request(ctx context.Context, method, path string, body any, output any, authenticated bool) error {
 	var payload []byte
 	var err error
