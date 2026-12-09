@@ -11,10 +11,15 @@ import (
 	"github.com/RDFonseca82/iWebIT_ZTNA/internal/config"
 )
 
+var version = "dev"
+
 func main() {
 	cfg, err := config.Load()
 	if err != nil {
 		log.Fatal(err)
+	}
+	if cfg.Version == "" || cfg.Version == "dev" {
+		cfg.Version = version
 	}
 	if err := cfg.EnsureDataDir(); err != nil {
 		log.Fatal(err)
