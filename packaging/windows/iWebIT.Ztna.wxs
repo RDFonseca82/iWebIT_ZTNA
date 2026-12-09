@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+      xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
+  <Package
+      Name="iWebIT ZTNA Agent"
+      Manufacturer="iWebIT"
+      Version="$(var.ProductVersion)"
+      UpgradeCode="{0F1D90D2-77F5-4A5E-9D53-C1E4D26D9A22}"
+      Scope="perMachine"
+      Compressed="yes">
+
+    <SummaryInformation Description="iWebIT ZTNA Windows Agent" />
+    <MajorUpgrade DowngradeErrorMessage="Já está instalada uma versão mais recente do iWebIT ZTNA Agent." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <Property Id="CONNECTOR_KEY" Secure="yes" />
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="iWebIT">
+        <Directory Id="ZTNAFOLDER" Name="ZTNA" />
+      </Directory>
+    </StandardDirectory>
+
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Directory Id="APPLICATIONPROGRAMSFOLDER" Name="iWebIT ZTNA" />
+    </StandardDirectory>
+
+    <Feature Id="MainFeature" Title="iWebIT ZTNA Agent" Level="1">
+      <ComponentGroupRef Id="AgentFiles" />
+      <ComponentRef Id="AgentSettings" />
+      <ComponentRef Id="AgentShortcuts" />
+    </Feature>
+
+    <Fragment>
+      <ComponentGroup Id="AgentFiles" Directory="ZTNAFOLDER">
+        <Component Id="AgentExecutable" Guid="*">
+          <File Id="AgentExecutableFile" Source="$(var.AgentExe)" KeyPath="yes" />
+        </Component>
+      </ComponentGroup>
+
+      <Component Id="AgentSettings" Directory="ZTNAFOLDER" Guid="*">
+        <RegistryKey Root="HKLM" Key="SoftwareiWebITZTNA">
+          <RegistryValue Name="InstallFolder" Type="string" Value="[ZTNAFOLDER]" KeyPath="yes" />
+        </RegistryKey>
+        <util:Environment
+            Id="ConnectorKeyEnvironment"
+            Name="IWEBIT_ZTNA_CONNECTOR_KEY"
+            Value="[CONNECTOR_KEY]"
+            Action="set"
+            Part="all"
+            Permanent="yes"
+            System="yes" />
+      </Component>
+
+      <Component Id="AgentShortcuts" Directory="ZTNAFOLDER" Guid="*">
+        <Shortcut
+            Id="StartMenuShortcut"
+            Directory="APPLICATIONPROGRAMSFOLDER"
+            Name="iWebIT ZTNA Agent"
+            Description="Abrir o agente iWebIT ZTNA"
+            Target="[!AgentExecutableFile]"
+            WorkingDirectory="ZTNAFOLDER" />
+        <RemoveFolder Id="RemoveApplicationProgramsFolder" Directory="APPLICATIONPROGRAMSFOLDER" On="uninstall" />
+        <RegistryValue Root="HKLM" Key="SoftwareiWebITZTNA" Name="StartMenuShortcut" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </Fragment>
+  </Package>
+</Wix>
