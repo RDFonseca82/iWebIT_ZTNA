@@ -51,12 +51,32 @@ curl --fail --silent --show-error -L "${BASE_URL}/checksums.txt" -o "${TMP_DIR}/
 install -d -m 0750 /etc/iwebit-ztna /var/lib/iwebit-ztna
 tar -xzf "${TMP_DIR}/${ASSET}" -C "${TMP_DIR}"
 install -m 0755 "${TMP_DIR}/iwebit-ztna" /usr/bin/iwebit-ztna
-install -m 0644 systemd/iwebit-ztna.service /etc/systemd/system/iwebit-ztna.service 2>/dev/null || true
 
-cat > /etc/iwebit-ztna/agent.env <<EOF
-IWEBIT_ZTNA_CONTROL_PLANE_URL=${CONTROL_PLANE_URL}
-IWEBIT_ZTNA_ENROLLMENT_TOKEN=${ENROLLMENT_TOKEN}
-EOF
+cat > /etc/systemd/system/iwebit-ztna.service <<'UNIT'
+[Unit]
+Description=iWebIT ZTNA Linux Connector
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/iwebit-ztna
+Restart=always
+RestartSec=10
+User=root
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/iwebit-ztna /etc/iwebit-ztna
+EnvironmentFile=-/etc/iwebit-ztna/agent.env
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+
+printf 'IWEBIT_ZTNA_CONTROL_PLANE_URL=%s\nIWEBIT_ZTNA_ENROLLMENT_TOKEN=%s\n' \
+  "${CONTROL_PLANE_URL}" "${ENROLLMENT_TOKEN}" > /etc/iwebit-ztna/agent.env
 chmod 0600 /etc/iwebit-ztna/agent.env
 
 systemctl daemon-reload
