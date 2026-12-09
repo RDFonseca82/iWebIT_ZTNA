@@ -1,4 +1,4 @@
-name: Release ZTNA agent
+name: Release ZTNA agents
 
 on:
   push:
@@ -11,39 +11,36 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        arch: [amd64, arm64]
     steps:
       - name: Checkout repository (SHA-256 object format)
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: \${{ github.token }}
         run: |
           set -euo pipefail
           git init --object-format=sha256 .
-          git remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
-          git fetch --no-tags --depth=1 origin "${GITHUB_SHA}"
+          git remote add origin "https://x-access-token:\${GH_TOKEN}@github.com/\${GITHUB_REPOSITORY}.git"
+          git fetch --no-tags --depth=1 origin "\${GITHUB_SHA}"
           git checkout --detach FETCH_HEAD
       - uses: actions/setup-go@v5
         with:
           go-version: "1.22"
-      - name: Build Linux agent
+      - name: Build Linux agents
         env:
-          VERSION: ${{ github.ref_name }}
+          VERSION: \${{ github.ref_name }}
         run: |
           set -euo pipefail
           mkdir -p dist
-          GOOS=linux GOARCH=${{ matrix.arch }} CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=${VERSION}" -o "dist/iwebit-ztna" ./cmd/iwebit-ztna
-          tar -C dist -czf "dist/iwebit-ztna_linux_${{ matrix.arch }}.tar.gz" iwebit-ztna
+          for arch in amd64 arm64; do
+            GOOS=linux GOARCH="$arch" CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=\${VERSION}" -o "dist/iwebit-ztna" ./cmd/iwebit-ztna
+            tar -C dist -czf "dist/iwebit-ztna_linux_\${arch}.tar.gz" iwebit-ztna
+          done
       - name: Build Windows client
-        if: matrix.arch == 'amd64'
         env:
-          VERSION: ${{ github.ref_name }}
+          VERSION: \${{ github.ref_name }}
         run: |
           set -euo pipefail
-          GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=${VERSION}" -o "dist/iwebit-ztna-client.exe" ./cmd/iwebit-ztna-client
+          GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=\${VERSION}" -o "dist/iwebit-ztna-client.exe" ./cmd/iwebit-ztna-client
           7z a "dist/iwebit-ztna_windows_amd64.zip" "dist/iwebit-ztna-client.exe"
-
       - name: Generate checksums
         run: sha256sum dist/*.tar.gz dist/*.zip > dist/checksums.txt
       - uses: softprops/action-gh-release@v2
