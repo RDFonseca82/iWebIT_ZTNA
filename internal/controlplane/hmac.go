@@ -16,6 +16,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/RDFonseca82/iWebIT_ZTNA/internal/logbuffer"
 )
 
 type HMACClient struct {
@@ -106,6 +108,15 @@ func (c *HMACClient) Audit(ctx context.Context, eventType, decision string, appl
 	var response map[string]any
 	return c.doJSON(ctx, http.MethodPost, "/api/v1/ztna/connectors/"+c.connectorKey+"/audit", auditRequest{
 		EventType: eventType, Decision: decision, ApplicationID: applicationID, UserSubject: subject, Details: details,
+	}, &response)
+}
+
+func (c *HMACClient) Logs(ctx context.Context, events []logbuffer.Event) error {
+	var response struct {
+		Stored int `json:"stored"`
+	}
+	return c.doJSON(ctx, http.MethodPost, "/api/v1/ztna/connectors/"+c.connectorKey+"/logs", map[string]any{
+		"events": events,
 	}, &response)
 }
 
