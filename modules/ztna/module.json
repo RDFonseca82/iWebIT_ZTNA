@@ -1,0 +1,23 @@
+{
+  "key": "ztna",
+  "display_name": "iWebIT ZTNA",
+  "version": "0.1.0",
+  "licensing": {
+    "managed_by": "iwebit-portal",
+    "entitlement_key": "ztna",
+    "enforced_at": [
+      "connector_enrollment",
+      "connector_activation",
+      "application_publication",
+      "policy_creation",
+      "access_session"
+    ]
+  },
+  "capabilities": [
+    "linux_connector",
+    "dynamic_endpoint_registry",
+    "idsync_enrollment",
+    "github_release_updates"
+  ],
+  "required_portal_contract": "api/openapi.yaml"
+}
