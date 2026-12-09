@@ -10,6 +10,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/RDFonseca82/iWebIT_ZTNA/internal/logbuffer"
 )
 
 type UserClient struct {
@@ -89,6 +91,15 @@ func (c *UserClient) Heartbeat(ctx context.Context, version string) error {
 	return c.request(ctx, http.MethodPost, "/api/v1/ztna/client/heartbeat", map[string]string{
 		"agent_key": c.agentKey, "agent_secret": c.agentSecret, "agent_version": version,
 	}, nil, false)
+}
+
+func (c *UserClient) Logs(ctx context.Context, events []logbuffer.Event) error {
+	var response struct {
+		Stored int `json:"stored"`
+	}
+	return c.request(ctx, http.MethodPost, "/api/v1/ztna/client/logs", map[string]any{
+		"agent_key": c.agentKey, "agent_secret": c.agentSecret, "events": events,
+	}, &response, false)
 }
 
 func (c *UserClient) Login(ctx context.Context, username, password string) (UserLoginResponse, error) {
