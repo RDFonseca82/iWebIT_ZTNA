@@ -2,6 +2,7 @@ name: CI
 
 # MSI validation runs on a native Windows runner with WiX v4 UI and IdSync bootstrap.
 # Validate the flattened C:\Program Files\iWebIT ZTNA installation directory.
+# Validate batched runtime logs for gateway and agent components.
 
 on:
   push:
