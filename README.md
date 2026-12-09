@@ -35,9 +35,17 @@ O instalador valida `checksums.txt`, cria o serviço systemd e remove o token de
 
 ## Cliente Windows
 
-A release publica `iwebit-ztna_windows_amd64.zip`. O cliente usa o endpoint fixo, pede utilizador/password e exige Google Authenticator ou SMS antes de iniciar a sessão ZTNA.
+A release publica `iwebit-ztna_windows_amd64.msi` (recomendado) e `iwebit-ztna_windows_amd64.zip`. O MSI instala o agente em `Program Files\\iWebIT\\ZTNA`, cria o atalho no menu Iniciar e aceita a chave inicial da gateway através de `CONNECTOR_KEY`.
 
-Variáveis mínimas:
+Instalação silenciosa:
+
+```powershell
+msiexec /i iwebit-ztna_windows_amd64.msi /qn /norestart CONNECTOR_KEY=ztna_...
+```
+
+Depois, o agente usa o endpoint fixo, pede utilizador/password e exige Google Authenticator ou SMS antes de iniciar a sessão ZTNA.
+
+Para desenvolvimento ou instalação manual:
 
 ```powershell
 $env:IWEBIT_ZTNA_CONNECTOR_KEY='ztna_...'
