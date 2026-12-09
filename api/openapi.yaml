@@ -258,7 +258,9 @@ components:
       type: object
       required: [agent_key, agent_secret, username, password]
       properties:
-        connector_key: { type: string }
+        agent_key: { type: string }
+        agent_secret: { type: string, writeOnly: true }
+        connector_key: { type: string, nullable: true, description: Legacy connector login }
         username: { type: string }
         password: { type: string, format: password }
     UserChallenge:
