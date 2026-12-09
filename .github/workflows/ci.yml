@@ -1,5 +1,7 @@
 name: CI
 
+# MSI validation runs on a native Windows runner.
+
 on:
   push:
     branches: [main]
