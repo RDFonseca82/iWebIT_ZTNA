@@ -1,0 +1,167 @@
+openapi: 3.0.3
+info:
+  title: iWebIT ZTNA Control Plane API
+  version: 0.1.0
+  description: Initial contract for licensing, IdSync enrollment and Linux connector lifecycle.
+servers:
+  - url: https://portal.iwebit.pt
+paths:
+  /api/v1/tenants/{tenantId}/modules/ztna:
+    get:
+      summary: Read the tenant ZTNA entitlement
+      parameters:
+        - name: tenantId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Entitlement
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Entitlement"
+  /api/v1/ztna/connectors/enrollment-tokens:
+    post:
+      summary: Create a single-use connector enrollment token
+      security: [{ bearerAuth: [] }]
+      responses:
+        "201":
+          description: Enrollment token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EnrollmentToken"
+  /api/v1/ztna/connectors/enroll:
+    post:
+      summary: Enroll a Linux connector using a short-lived IdSync-bound token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EnrollmentRequest"
+      responses:
+        "201":
+          description: Connector certificate
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EnrollmentResponse"
+  /api/v1/ztna/connectors/{connectorId}/heartbeat:
+    post:
+      summary: Update connector liveness and observed endpoint
+      security: [{ mutualTLS: [] }]
+      parameters:
+        - name: connectorId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/HeartbeatRequest"
+      responses:
+        "200":
+          description: Endpoint state
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HeartbeatResponse"
+  /api/v1/ztna/connectors/{connectorId}/endpoint:
+    get:
+      summary: Read the current connector endpoint or relay
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: connectorId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Current endpoint
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Endpoint"
+  /api/v1/ztna/connectors/{connectorId}/revoke:
+    post:
+      summary: Revoke a connector
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: connectorId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "204":
+          description: Revoked
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+    mutualTLS:
+      type: mutualTLS
+  schemas:
+    Entitlement:
+      type: object
+      required: [module, enabled, status]
+      properties:
+        module: { type: string, example: ztna }
+        enabled: { type: boolean }
+        status: { type: string, enum: [active, suspended, expired] }
+        expires_at: { type: string, format: date-time, nullable: true }
+        limits: { type: object, additionalProperties: { type: integer } }
+    EnrollmentToken:
+      type: object
+      required: [token, expires_at, tenant_id]
+      properties:
+        token: { type: string }
+        tenant_id: { type: string }
+        expires_at: { type: string, format: date-time }
+    EnrollmentRequest:
+      type: object
+      required: [token, csr_pem, public_key, agent_version]
+      properties:
+        token: { type: string, writeOnly: true }
+        csr_pem: { type: string, writeOnly: true }
+        public_key: { type: string, writeOnly: true }
+        agent_version: { type: string }
+    EnrollmentResponse:
+      type: object
+      required: [connector_id, tenant_id, certificate_pem]
+      properties:
+        connector_id: { type: string }
+        tenant_id: { type: string }
+        certificate_pem: { type: string, writeOnly: true }
+        ca_certificate_pem: { type: string, writeOnly: true }
+    HeartbeatRequest:
+      type: object
+      required: [connector_id, tenant_id, agent_version, platform]
+      properties:
+        connector_id: { type: string }
+        tenant_id: { type: string }
+        agent_version: { type: string }
+        platform: { type: string }
+    HeartbeatResponse:
+      type: object
+      properties:
+        status: { type: string }
+        observed_public_ip: { type: string }
+        observed_port: { type: integer }
+        endpoint_revision: { type: integer, format: int64 }
+        endpoint_expires_at: { type: string, format: date-time }
+        transport: { type: string, enum: [direct, relay, pending] }
+        next_heartbeat_seconds: { type: integer }
+    Endpoint:
+      type: object
+      properties:
+        connector_id: { type: string }
+        public_ip: { type: string }
+        public_port: { type: integer }
+        relay_url: { type: string }
+        revision: { type: integer, format: int64 }
+        expires_at: { type: string, format: date-time }
