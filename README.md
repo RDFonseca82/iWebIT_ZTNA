@@ -29,9 +29,38 @@ A implementação atual é uma base inicial de control plane/agent. O túnel de 
 - `internal/controlplane`: cliente do Portal.
 - `internal/agent`: ciclo de enrollment e heartbeat.
 - `internal/updates`: atualização a partir de GitHub Releases.
+- `modules/ztna/module.json`: registo do módulo no licenciamento.
 - `docs/portal-integration.md`: contrato entre este repositório e o Portal.
 - `docs/id-sync.md`: fluxo de provisionamento IdSync.
 - `api/openapi.yaml`: contrato HTTP inicial.
+
+## Instalação do Gateway Linux
+
+O Portal deve gerar um token IdSync de utilização única. No servidor Linux, o técnico pode executar:
+
+```bash
+sudo IWEBIT_ZTNA_ENROLLMENT_TOKEN='TOKEN_CURTO' \
+  bash install.sh
+```
+
+Para utilizar diretamente o repositório:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/RDFonseca82/iWebIT_ZTNA/main/scripts/install.sh -o /tmp/iwebit-ztna-install.sh
+sudo IWEBIT_ZTNA_ENROLLMENT_TOKEN='TOKEN_CURTO' bash /tmp/iwebit-ztna-install.sh
+rm -f /tmp/iwebit-ztna-install.sh
+```
+
+O instalador:
+
+- descarrega o release correspondente a `amd64` ou `arm64`;
+- valida `checksums.txt`;
+- instala o serviço systemd;
+- executa o enrollment;
+- remove o token do ficheiro de ambiente após sucesso;
+- ativa o auto-update periódico.
+
+Antes de produção, o checksum deve ser complementado por assinatura Sigstore/cosign.
 
 ## Execução local
 
