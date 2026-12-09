@@ -4,6 +4,7 @@ package activity
 
 import (
 	"time"
+	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
@@ -21,14 +22,11 @@ type lastInputInfo struct {
 }
 
 func IdleDuration() time.Duration {
-	info := lastInputInfo{cbSize: uint32(unsafeSizeofLastInputInfo())}
-	if _, _, err := getLastInputInfo.Call(uintptr(unsafePointer(&info))); err != windows.ERROR_SUCCESS {
+	info := lastInputInfo{cbSize: uint32(unsafe.Sizeof(lastInputInfo{}))}
+	if _, _, err := getLastInputInfo.Call(uintptr(unsafe.Pointer(&info))); err != windows.ERROR_SUCCESS {
 		return 0
 	}
 	tick, _, _ := getTickCount64.Call()
-	now := uint64(tick)
-	last := uint64(info.dwTime)
-	// GetLastInputInfo is a DWORD; use the low 32 bits to handle wraparound.
-	idleMilliseconds := uint32(now) - uint32(last)
+	idleMilliseconds := uint32(uint64(tick)) - info.dwTime
 	return time.Duration(idleMilliseconds) * time.Millisecond
 }
