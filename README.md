@@ -63,3 +63,18 @@ As releases são publicadas por GitHub Actions e os binários são verificados p
 ## Licenciamento
 
 O identificador técnico do módulo é `ztna` e o Portal representa-o na tabela legada através de `Tbl_Company.AddOnZ`. O mesmo estado deve ser usado para billing, suporte, auditoria e controlos de acesso.
+
+## Cliente Windows
+
+A release Windows publica `iwebit-ztna_windows_amd64.zip`. O cliente pede username/password no terminal, exige MFA e lê do Portal apenas as aplicações autorizadas para o utilizador.
+
+Variáveis mínimas:
+
+```powershell
+$env:IWEBIT_ZTNA_CONTROL_PLANE_URL='https://portal.iwebit.pt'
+$env:IWEBIT_ZTNA_CONNECTOR_KEY='ztna_...'
+$env:IWEBIT_ZTNA_USERNAME='utilizador-windows'
+.\iwebit-ztna-client.exe
+```
+
+As contas Windows são criadas no Portal e usam obrigatoriamente Google Authenticator/TOTP ou SMS pela gateway SMS iWebIT.
