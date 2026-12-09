@@ -1,12 +1,12 @@
 param(
-    [string]$ControlPlaneUrl = "",
     [string]$ConnectorKey = "",
     [string]$Repository = "RDFonseca82/iWebIT_ZTNA",
     [string]$Version = "latest"
 )
 
 $ErrorActionPreference = "Stop"
-if ([string]::IsNullOrWhiteSpace($ControlPlaneUrl) -or [string]::IsNullOrWhiteSpace($ConnectorKey)) {
+$ControlPlaneUrl = "https://agent.iwebit.app/"
+if ([string]::IsNullOrWhiteSpace($ConnectorKey)) {
     throw "ControlPlaneUrl and ConnectorKey are required."
 }
 
