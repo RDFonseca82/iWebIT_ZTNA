@@ -41,13 +41,27 @@ jobs:
           set -euo pipefail
           GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=${VERSION}" -o "dist/iwebit-ztna-client.exe" ./cmd/iwebit-ztna-client
           7z a "dist/iwebit-ztna_windows_amd64.zip" "dist/iwebit-ztna-client.exe"
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.x"
+      - name: Build Windows MSI
+        env:
+          VERSION: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          PRODUCT_VERSION="${VERSION#v}"
+          dotnet tool install --global wix --version 4.0.6
+          export PATH="$PATH:$HOME/.dotnet/tools"
+          wix extension add -g WixToolset.Util.wixext/4.0.6
+          wix build -arch x64             -d AgentExe="dist/iwebit-ztna-client.exe"             -d ProductVersion="${PRODUCT_VERSION}"             -ext WixToolset.Util.wixext             -o "dist/iwebit-ztna_windows_amd64.msi"             packaging/windows/iWebIT.Ztna.wxs
       - name: Generate checksums
-        run: sha256sum dist/*.tar.gz dist/*.zip > dist/checksums.txt
+        run: sha256sum dist/*.tar.gz dist/*.zip dist/*.msi > dist/checksums.txt
       - uses: softprops/action-gh-release@v2
         with:
           files: |
             dist/iwebit-ztna_linux_amd64.tar.gz
             dist/iwebit-ztna_linux_arm64.tar.gz
             dist/iwebit-ztna_windows_amd64.zip
+            dist/iwebit-ztna_windows_amd64.msi
             dist/checksums.txt
           generate_release_notes: true
