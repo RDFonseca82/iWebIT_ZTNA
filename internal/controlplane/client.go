@@ -8,6 +8,7 @@ import (
 	"crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
@@ -27,9 +28,9 @@ type Client struct {
 }
 
 type EnrollmentRequest struct {
-	Token       string `json:"token"`
-	CSRPEM      string `json:"csr_pem"`
-	PublicKey   string `json:"public_key"`
+	Token        string `json:"token"`
+	CSRPEM       string `json:"csr_pem"`
+	PublicKey    string `json:"public_key"`
 	AgentVersion string `json:"agent_version"`
 }
 
@@ -41,10 +42,10 @@ type EnrollmentResponse struct {
 }
 
 type HeartbeatRequest struct {
-	ConnectorID string `json:"connector_id"`
-	TenantID    string `json:"tenant_id"`
+	ConnectorID  string `json:"connector_id"`
+	TenantID     string `json:"tenant_id"`
 	AgentVersion string `json:"agent_version"`
-	Platform    string `json:"platform"`
+	Platform     string `json:"platform"`
 }
 
 type HeartbeatResponse struct {
@@ -94,7 +95,7 @@ func GenerateEnrollmentKeypair(commonName string) (privateKeyPEM, csrPEM, public
 		return "", "", "", err
 	}
 	csrDER, err := x509.CreateCertificateRequest(rand.Reader, &x509.CertificateRequest{
-		Subject: x509pkixName(commonName),
+		Subject: pkix.Name{CommonName: commonName},
 	}, privateKey)
 	if err != nil {
 		return "", "", "", err
@@ -156,8 +157,4 @@ func (c *Client) postJSON(ctx context.Context, path string, requestBody any, res
 
 func pemEncode(blockType string, der []byte) string {
 	return string(pem.EncodeToMemory(&pem.Block{Type: blockType, Bytes: der}))
-}
-
-func x509pkixName(commonName string) pkix.Name {
-	return pkix.Name{CommonName: commonName}
 }
