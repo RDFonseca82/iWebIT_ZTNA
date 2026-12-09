@@ -20,27 +20,27 @@ type UserClient struct {
 }
 
 type UserLoginResponse struct {
-	Success       bool   \`json:"success"\`
-	MFARequired   bool   \`json:"mfa_required"\`
-	ChallengeToken string \`json:"challenge_token"\`
-	Method        string \`json:"method"\`
-	MaskedMobile  string \`json:"masked_mobile"\`
+	Success       bool   `json:"success"`
+	MFARequired   bool   `json:"mfa_required"`
+	ChallengeToken string `json:"challenge_token"`
+	Method        string `json:"method"`
+	MaskedMobile  string `json:"masked_mobile"`
 }
 
 type UserSession struct {
-	Token     string \`json:"token"\`
-	ExpiresAt string \`json:"expires_at"\`
+	Token     string `json:"token"`
+	ExpiresAt string `json:"expires_at"`
 }
 
 type UserConfig struct {
-	Revision          int64            \`json:"revision"\`
-	RelayURL          string           \`json:"relay_url"\`
-	DirectEnabled     bool             \`json:"direct_enabled"\`
-	HeartbeatSeconds  int              \`json:"heartbeat_seconds"\`
-	AutoUpdateEnabled bool             \`json:"auto_update_enabled"\`
-	UpdateChannel     string           \`json:"update_channel"\`
-	Applications      []map[string]any \`json:"applications"\`
-	Policies          []map[string]any \`json:"policies"\`
+	Revision          int64            `json:"revision"`
+	RelayURL          string           `json:"relay_url"`
+	DirectEnabled     bool             `json:"direct_enabled"`
+	HeartbeatSeconds  int              `json:"heartbeat_seconds"`
+	AutoUpdateEnabled bool             `json:"auto_update_enabled"`
+	UpdateChannel     string           `json:"update_channel"`
+	Applications      []map[string]any `json:"applications"`
+	Policies          []map[string]any `json:"policies"`
 }
 
 func NewUserClient(baseURL, connectorKey string) (*UserClient, error) {
@@ -68,7 +68,7 @@ func (c *UserClient) RequestSMS(ctx context.Context, challengeToken string) erro
 
 func (c *UserClient) VerifyMFA(ctx context.Context, challengeToken, code string) (UserSession, error) {
 	var response struct {
-		Session UserSession \`json:"session"\`
+		Session UserSession `json:"session"`
 	}
 	if err := c.request(ctx, http.MethodPost, "/api/v1/ztna/client/mfa/verify", map[string]string{
 		"challenge_token": challengeToken, "code": code,
@@ -84,7 +84,7 @@ func (c *UserClient) VerifyMFA(ctx context.Context, challengeToken, code string)
 
 func (c *UserClient) Config(ctx context.Context) (UserConfig, error) {
 	var response struct {
-		Config UserConfig \`json:"config"\`
+		Config UserConfig `json:"config"`
 	}
 	if err := c.request(ctx, http.MethodGet, "/api/v1/ztna/client/config", nil, &response, true); err != nil {
 		return response.Config, err
