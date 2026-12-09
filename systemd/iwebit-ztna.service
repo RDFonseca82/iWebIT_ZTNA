@@ -1,0 +1,20 @@
+[Unit]
+Description=iWebIT ZTNA Linux Connector
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/iwebit-ztna
+Restart=always
+RestartSec=10
+User=root
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/iwebit-ztna /etc/iwebit-ztna
+EnvironmentFile=-/etc/iwebit-ztna/agent.env
+
+[Install]
+WantedBy=multi-user.target
