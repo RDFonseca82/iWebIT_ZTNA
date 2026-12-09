@@ -34,7 +34,7 @@ type EnrollmentRequest struct {
 	AgentVersion string `json:"agent_version"`
 }
 
-type EnrollmentResponse struct {
+type MTLSEnrollmentResponse struct {
 	ConnectorID      string `json:"connector_id"`
 	TenantID         string `json:"tenant_id"`
 	CertificatePEM   string `json:"certificate_pem"`
@@ -112,8 +112,8 @@ func GenerateEnrollmentKeypair(commonName string) (privateKeyPEM, csrPEM, public
 		base64.StdEncoding.EncodeToString(publicDER), nil
 }
 
-func (c *Client) Enroll(ctx context.Context, request EnrollmentRequest) (EnrollmentResponse, error) {
-	var response EnrollmentResponse
+func (c *Client) Enroll(ctx context.Context, request EnrollmentRequest) (MTLSEnrollmentResponse, error) {
+	var response MTLSEnrollmentResponse
 	if err := c.postJSON(ctx, "/api/v1/ztna/connectors/enroll", request, &response); err != nil {
 		return response, err
 	}
