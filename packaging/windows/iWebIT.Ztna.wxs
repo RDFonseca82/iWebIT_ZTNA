@@ -59,6 +59,7 @@
       <RemoveFolder Id="RemoveApplicationProgramsFolder" Directory="APPLICATIONPROGRAMSFOLDER" On="uninstall" />
       <RegistryValue Root="HKLM" Key="Software\iWebIT\ZTNA" Name="StartMenuShortcut" Type="integer" Value="1" KeyPath="yes" />
     </Component>
+  </Fragment>
 
   <Fragment>
     <UI>
