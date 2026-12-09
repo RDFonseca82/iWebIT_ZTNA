@@ -26,6 +26,15 @@ rm -f /tmp/iwebit-ztna-install.sh
 
 O instalador valida `checksums.txt`, cria o serviço systemd e remove o token depois do enrollment. Não são necessárias portas de entrada: a gateway usa TCP 443 de saída para `agent.iwebit.app`. A infraestrutura também deve permitir DNS (UDP/TCP 53), NTP (UDP 123, recomendado) e a comunicação da gateway com as portas internas das aplicações configuradas.
 
+## Logs operacionais
+
+A gateway Linux e o Agente ZTNA registam localmente eventos de utilização, erros, autenticação, heartbeat e atualização. Os eventos são guardados num ficheiro local protegido e enviados para o Portal em lotes periódicos, normalmente a cada cinco minutos, até 100 eventos por envio. Se o Portal estiver indisponível, a fila permanece local para nova tentativa.
+
+No Portal, os logs podem ser consultados na página individual de cada gateway ou agente. Os endpoints batch são autenticados pelas credenciais próprias do componente:
+
+- `POST /api/v1/ztna/connectors/{connectorKey}/logs`
+- `POST /api/v1/ztna/client/logs`
+
 ## API do gateway
 
 - `POST /api/v1/ztna/enroll`
