@@ -35,7 +35,7 @@ O instalador valida `checksums.txt`, cria o serviço systemd e remove o token de
 
 ## Cliente Windows
 
-A release publica `iwebit-ztna_windows_amd64.msi` (recomendado) e `iwebit-ztna_windows_amd64.zip`. O MSI instala o agente em `Program Files\\iWebIT\\ZTNA`, cria o atalho no menu Iniciar e aceita a chave inicial da gateway através de `CONNECTOR_KEY`.
+A release publica `iwebit-ztna_windows_amd64.msi` (recomendado) e `iwebit-ztna_windows_amd64.zip`. O MSI instala o agente em `Program Files\\iWebIT\\ZTNA`, cria o atalho no menu Iniciar e grava a chave inicial da gateway no registo do Windows através de `CONNECTOR_KEY`.
 
 Instalação silenciosa:
 
