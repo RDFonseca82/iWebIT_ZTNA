@@ -5,9 +5,8 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
-$ControlPlaneUrl = "https://agent.iwebit.app/"
 if ([string]::IsNullOrWhiteSpace($ConnectorKey)) {
-    throw "ControlPlaneUrl and ConnectorKey are required."
+    throw "ConnectorKey is required."
 }
 
 if ($Version -eq "latest") {
@@ -33,7 +32,6 @@ try {
 
     Expand-Archive -LiteralPath $zip -DestinationPath $temp -Force
     Copy-Item -LiteralPath (Join-Path $temp "iwebit-ztna-client.exe") -Destination (Join-Path $install "iwebit-ztna-client.exe") -Force
-    [Environment]::SetEnvironmentVariable("IWEBIT_ZTNA_CONTROL_PLANE_URL", $ControlPlaneUrl, "Machine")
     [Environment]::SetEnvironmentVariable("IWEBIT_ZTNA_CONNECTOR_KEY", $ConnectorKey, "Machine")
     Write-Host "Installed iWebIT ZTNA Windows client in $install"
     Write-Host "Start iwebit-ztna-client.exe to authenticate with password and MFA."
