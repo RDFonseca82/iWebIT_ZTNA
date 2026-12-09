@@ -31,7 +31,7 @@ func main() {
 
 	agentKey, agentSecret := bootstrap.AgentIdentity()
 	if agentKey == "" || agentSecret == "" {
-		idSync := bootstrap.IdSync()
+		idSync := configuredIdSync()
 		if idSync == "" {
 			log.Fatal("IWEBIT_ZTNA_ID_SYNC is required for first registration")
 		}
@@ -69,16 +69,10 @@ func main() {
 	go tray.Run(states, changePassword, quitAgent)
 	states <- tray.Inactive
 
-	username := strings.TrimSpace(os.Getenv("IWEBIT_ZTNA_USERNAME"))
-	if username == "" {
-		username = prompt("Utilizador ZTNA: ")
-	}
-	password := os.Getenv("IWEBIT_ZTNA_PASSWORD")
-	if password == "" {
-		password, err = readSecret("Password ZTNA: ")
-		if err != nil {
-			log.Fatal(err)
-		}
+	var username, password string
+	username, password, err = collectStartupCredentials(idSync)
+	if err != nil {
+		log.Fatal(err)
 	}
 
 	login, err := client.Login(ctx, username, password)
@@ -97,7 +91,7 @@ func main() {
 	} else {
 		fmt.Println("Introduza o código do Google Authenticator.")
 	}
-	code, err := readSecret("Código MFA: ")
+	code, err := collectMFACode(login.Method)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -185,15 +179,7 @@ func main() {
 }
 
 func changePasswordFlow(ctx context.Context, client *controlplane.UserClient) error {
-	current, err := readSecret("Password atual: ")
-	if err != nil {
-		return err
-	}
-	next, err := readSecret("Nova password: ")
-	if err != nil {
-		return err
-	}
-	confirmation, err := readSecret("Confirmar nova password: ")
+	current, next, confirmation, err := collectPasswordChange()
 	if err != nil {
 		return err
 	}
