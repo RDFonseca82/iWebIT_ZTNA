@@ -35,7 +35,7 @@ O instalador valida `checksums.txt`, cria o serviço systemd e remove o token de
 
 ## Cliente Windows
 
-A release publica `iwebit-ztna_windows_amd64.msi` (recomendado) e `iwebit-ztna_windows_amd64.zip`. O MSI instala o agente em `C:\\Program Files\\iWebIT\\ZTNA`, pede o `IdSync` da empresa e grava-o no registo do Windows. No primeiro arranque, o agente regista o computador em `https://agent.iwebit.app/`; o administrador deve associá-lo a uma gateway no Portal.
+A release publica `iwebit-ztna_windows_amd64.msi` (recomendado) e `iwebit-ztna_windows_amd64.zip`. O MSI instala o agente em `C:\\Program Files\\iWebIT ZTNA`, pede o `IdSync` da empresa e grava-o no registo do Windows. No primeiro arranque, o agente regista o computador em `https://agent.iwebit.app/`; o administrador deve associá-lo a uma gateway no Portal.
 
 Instalação silenciosa:
 
