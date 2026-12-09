@@ -17,7 +17,7 @@ O Portal é a autoridade de licenciamento, enrollment, configuração, MFA, audi
 Exemplo:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/RDFonseca82/iWebIT_ZTNA/main/scripts/install.sh -o /tmp/iwebit-ztna-install.sh && sudo env IWEBIT_ZTNA_ID_SYNC='IDSYNC_DA_EMPRESA' IWEBIT_ZTNA_ENROLLMENT_TOKEN='TOKEN_DE_USO_UNICO' bash /tmp/iwebit-ztna-install.sh && rm -f /tmp/iwebit-ztna-install.sh
+curl -fsSL -L https://github.com/RDFonseca82/iWebIT_ZTNA/raw/refs/heads/main/scripts/install.sh -o /tmp/iwebit-ztna-install.sh && sudo env IWEBIT_ZTNA_ID_SYNC='IDSYNC_DA_EMPRESA' IWEBIT_ZTNA_ENROLLMENT_TOKEN='TOKEN_DE_USO_UNICO' bash /tmp/iwebit-ztna-install.sh && rm -f /tmp/iwebit-ztna-install.sh
 ```
 
 O instalador valida `checksums.txt`, cria o serviço systemd e remove o token depois do enrollment. Não são necessárias portas de entrada: a gateway usa TCP 443 de saída para `agent.iwebit.app`. A infraestrutura também deve permitir DNS (UDP/TCP 53), NTP (UDP 123, recomendado) e a comunicação da gateway com as portas internas das aplicações configuradas.
