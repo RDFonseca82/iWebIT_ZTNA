@@ -31,7 +31,7 @@
 
     <!-- Runs only from the interactive completion dialog. Silent deployments
          use the bootstrap PowerShell script and the Startup shortcut below. -->
-    <CustomAction Id="LaunchAgentAfterInstall" FileRef="AgentExecutableFile" Execute="immediate" Return="asyncNoWait" />
+    <CustomAction Id="LaunchAgentAfterInstall" FileRef="AgentExecutableFile" ExeCommand="" Execute="immediate" Return="asyncNoWait" />
   </Package>
 
   <Fragment>
