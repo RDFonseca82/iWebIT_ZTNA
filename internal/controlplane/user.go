@@ -50,7 +50,6 @@ type UserSession struct {
 	Token     string `json:"token"`
 	ExpiresAt string `json:"expires_at"`
 }
-type RelayTicket struct { RelayURL string `json:"relay_url"`; Ticket string `json:"ticket"` }
 
 type UserConfig struct {
 	Revision          int64            `json:"revision"`
