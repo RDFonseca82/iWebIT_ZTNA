@@ -40,6 +40,7 @@ jobs:
             GOOS=linux GOARCH="$arch" CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=${VERSION}" -o "dist/iwebit-ztna" ./cmd/iwebit-ztna
             tar -C dist -czf "dist/iwebit-ztna_linux_${arch}.tar.gz" iwebit-ztna
           done
+          GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o "dist/iwebit-ztna_relay_linux_amd64" ./cmd/iwebit-ztna-relay
       - name: Build Windows client ZIP
         env:
           VERSION: ${{ inputs.version || github.ref_name }}
@@ -54,6 +55,7 @@ jobs:
             dist/iwebit-ztna_linux_amd64.tar.gz
             dist/iwebit-ztna_linux_arm64.tar.gz
             dist/iwebit-ztna_windows_amd64.zip
+            dist/iwebit-ztna_relay_linux_amd64
 
   build-msi:
     runs-on: windows-latest
@@ -107,13 +109,14 @@ jobs:
           name: ztna-release-msi
           path: dist
       - name: Generate checksums
-        run: (cd dist && sha256sum *.tar.gz *.zip *.msi > checksums.txt)
+        run: (cd dist && sha256sum *.tar.gz *.zip *.msi iwebit-ztna_relay_linux_amd64 > checksums.txt)
       - uses: softprops/action-gh-release@v2
         with:
           files: |
             dist/iwebit-ztna_linux_amd64.tar.gz
             dist/iwebit-ztna_linux_arm64.tar.gz
             dist/iwebit-ztna_windows_amd64.zip
+            dist/iwebit-ztna_relay_linux_amd64
             dist/*.msi
             dist/checksums.txt
           generate_release_notes: true
