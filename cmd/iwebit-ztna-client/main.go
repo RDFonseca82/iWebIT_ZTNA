@@ -106,6 +106,10 @@ func main() {
 		if !status.LoginAvailable && sessionActive {
 			_ = client.Logout(context.Background())
 			sessionActive = false
+			if activeTunnels != nil {
+				activeTunnels.Close()
+				activeTunnels = nil
+			}
 			record("warning", "agent.session_revoked", "Sessão ZTNA terminada porque a gateway ou o agente deixou de estar ativo")
 		}
 		switch status.Status {
@@ -120,6 +124,10 @@ func main() {
 			sessionActive = false
 		default:
 			sessionActive = false
+		}
+		if !sessionActive && activeTunnels != nil {
+			activeTunnels.Close()
+			activeTunnels = nil
 		}
 		states <- state
 		lastState = state
@@ -158,8 +166,14 @@ func main() {
 				continue
 			}
 			config, _ := client.Config(ctx)
-			activeTunnels, endpoints, err := tunnel.StartClient(ctx, config.Applications, func(ticketContext context.Context, applicationID int) (tunnel.ClientTicket, error) { issued, issueErr := client.TunnelTicket(ticketContext, applicationID); return tunnel.ClientTicket{RelayURL: issued.RelayURL, Ticket: issued.Ticket}, issueErr })
-			if err != nil || len(endpoints) == 0 { sessionActive=false; _=client.Logout(context.Background()); if activeTunnels!=nil{activeTunnels.Close()}; states<-tray.State{Mode:tray.Disconnected,Message:"Não foi possível criar os túneis ZTNA autorizados.",LoginAvailable:true}; continue }
+			if activeTunnels != nil {
+				activeTunnels.Close()
+				activeTunnels = nil
+			}
+			var endpoints []tunnel.Endpoint
+			var tunnelErr error
+			activeTunnels, endpoints, tunnelErr = tunnel.StartClient(ctx, config.Applications, func(ticketContext context.Context, applicationID int) (tunnel.ClientTicket, error) { issued, issueErr := client.TunnelTicket(ticketContext, applicationID); return tunnel.ClientTicket{RelayURL: issued.RelayURL, Ticket: issued.Ticket}, issueErr })
+			if tunnelErr != nil || len(endpoints) == 0 { sessionActive=false; _=client.Logout(context.Background()); if activeTunnels!=nil{activeTunnels.Close();activeTunnels=nil}; states<-tray.State{Mode:tray.Disconnected,Message:"Não foi possível criar os túneis ZTNA autorizados.",LoginAvailable:true}; continue }
 			for _, endpoint := range endpoints { log.Printf("ZTNA local tunnel %s (%s) available at %s", endpoint.Name, endpoint.Protocol, endpoint.Address) }
 			record("info", "agent.authenticated", "Sessão ZTNA autenticada; configuração e permissões obtidas do Portal")
 			refreshStatus()
@@ -176,10 +190,12 @@ func main() {
 			}
 		case <-quitAgent:
 			_ = client.Logout(context.Background())
+			if activeTunnels != nil { activeTunnels.Close() }
 			states <- tray.State{Mode: tray.Inactive, Message: "ZTNA desligado."}
 			return
 		case <-ctx.Done():
 			_ = client.Logout(context.Background())
+			if activeTunnels != nil { activeTunnels.Close() }
 			states <- tray.State{Mode: tray.Inactive, Message: "ZTNA desligado."}
 			return
 		case <-ticker.C:
