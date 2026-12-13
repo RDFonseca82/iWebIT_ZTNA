@@ -26,7 +26,7 @@ type Buffer struct {
 
 const (
 	maxEventMessageBytes = 1000
-	maxEventDetailsBytes = 4096
+	maxEventDetailsBytes = 4000
 )
 
 func New(path string) *Buffer {
