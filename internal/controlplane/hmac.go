@@ -48,6 +48,7 @@ type PortalConfig struct {
 	Applications      []map[string]any `json:"applications"`
 	Policies          []map[string]any `json:"policies"`
 }
+type RelayTicket struct { RelayURL string `json:"relay_url"`; Ticket string `json:"ticket"` }
 
 type heartbeatRequest struct {
 	PublicPort     int    `json:"public_port,omitempty"`
@@ -119,6 +120,7 @@ func (c *HMACClient) Logs(ctx context.Context, events []logbuffer.Event) error {
 		"events": events,
 	}, &response)
 }
+func (c *HMACClient) RelayTicket(ctx context.Context) (RelayTicket,error) { var response RelayTicket;err:=c.doJSON(ctx,http.MethodPost,"/api/v1/ztna/connectors/"+c.connectorKey+"/relay-ticket",map[string]string{},&response);return response,err }
 
 func (c *HMACClient) doJSON(ctx context.Context, method, path string, body any, output any) error {
 	var payload []byte

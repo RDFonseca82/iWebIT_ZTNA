@@ -2,12 +2,20 @@
 
 package tray
 
-type State int
+type Mode int
 
 const (
-	Inactive State = iota
+	Inactive Mode = iota
+	Pending
 	Connected
 	Disconnected
+	Blocked
 )
 
-func Run(_ <-chan State, _ chan<- struct{}, _ chan<- struct{}) {}
+type State struct {
+	Mode           Mode
+	Message        string
+	LoginAvailable bool
+}
+
+func Run(_ <-chan State, _ chan<- struct{}, _ chan<- struct{}, _ chan<- struct{}) {}

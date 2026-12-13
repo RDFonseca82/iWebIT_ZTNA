@@ -99,8 +99,22 @@ paths:
             schema:
               $ref: "#/components/schemas/WindowsAgentHeartbeatRequest"
       responses:
-        "200": { description: Heartbeat accepted }
-        "403": { description: Agent is blocked or not associated }
+        "200":
+          description: Heartbeat accepted, including the approval state needed by the local tray application.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean }
+                  agent:
+                    type: object
+                    properties:
+                      status: { type: string, enum: [pending, active, blocked] }
+                      gateway_name: { type: string, nullable: true }
+                      login_available: { type: boolean }
+                      message: { type: string }
+        "403": { description: Unknown or invalid agent identity }
 
   /api/v1/ztna/client/login:
     post:

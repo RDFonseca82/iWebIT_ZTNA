@@ -17,6 +17,7 @@ import (
 	"github.com/RDFonseca82/iWebIT_ZTNA/internal/bootstrap"
 	"github.com/RDFonseca82/iWebIT_ZTNA/internal/controlplane"
 	"github.com/RDFonseca82/iWebIT_ZTNA/internal/logbuffer"
+	"github.com/RDFonseca82/iWebIT_ZTNA/internal/tunnel"
 	"github.com/RDFonseca82/iWebIT_ZTNA/internal/tray"
 	"github.com/RDFonseca82/iWebIT_ZTNA/internal/updates"
 	"golang.org/x/term"
@@ -25,6 +26,15 @@ import (
 var version = "dev"
 
 func main() {
+	primary, release, instanceErr := acquireSingleInstance()
+	if instanceErr != nil {
+		log.Fatalf("could not initialise the ZTNA single-instance guard: %v", instanceErr)
+	}
+	if !primary {
+		return
+	}
+	defer release()
+
 	baseURL := "https://agent.iwebit.app/"
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -44,9 +54,7 @@ func main() {
 			log.Printf("warning: could not persist Windows agent identity: %v", err)
 		}
 		agentKey, agentSecret = identity.AgentKey, identity.AgentSecret
-		if identity.Status != "active" {
-			log.Fatalf("Agente Windows registado e pendente de associação a uma gateway no Portal (estado: %s)", identity.Status)
-		}
+		log.Printf("Agente Windows registado (estado: %s). Aguarda associação a uma gateway no Portal.", identity.Status)
 	}
 
 	client, err := controlplane.NewUserClient(baseURL, agentKey, agentSecret)
@@ -63,92 +71,65 @@ func main() {
 	}
 	record("info", "agent.started", "Agente ZTNA iniciado")
 
-	states := make(chan tray.State, 4)
+	states := make(chan tray.State, 8)
+	openLogin := make(chan struct{}, 1)
 	changePassword := make(chan struct{}, 1)
 	quitAgent := make(chan struct{}, 1)
-	go tray.Run(states, changePassword, quitAgent)
-	states <- tray.Inactive
-
-	var username, password string
-	username, password, err = collectStartupCredentials(idSync)
-	if err != nil {
-		log.Fatal(err)
-	}
-
-	login, err := client.Login(ctx, username, password)
-	if err != nil {
-		record("error", "agent.login_failed", err.Error())
-		log.Fatal(err)
-	}
-	if !login.MFARequired {
-		log.Fatal("Portal did not require MFA; refusing password-only ZTNA access")
-	}
-	if login.Method == "sms" {
-		if err := client.RequestSMS(ctx, login.ChallengeToken); err != nil {
-			log.Fatal(err)
-		}
-		fmt.Println("Código MFA enviado por SMS.")
-	} else {
-		fmt.Println("Introduza o código do Google Authenticator.")
-	}
-	code, err := collectMFACode(login.Method)
-	if err != nil {
-		log.Fatal(err)
-	}
-	session, err := client.VerifyMFA(ctx, login.ChallengeToken, strings.TrimSpace(code))
-	if err != nil {
-		record("error", "agent.mfa_failed", err.Error())
-		log.Fatal(err)
-	}
-	if err := saveSession(session); err != nil {
-		log.Printf("warning: could not save session metadata: %v", err)
-	}
-
-	states <- tray.Connected
-	record("info", "agent.authenticated", "Sessão ZTNA autenticada")
-	log.Printf("ZTNA client authenticated; session expires at %s", session.ExpiresAt)
+	go tray.Run(states, openLogin, changePassword, quitAgent)
+	// One lightweight poll per minute keeps the pending screen responsive while
+	// avoiding needless API load across large deployments.
 	ticker := time.NewTicker(60 * time.Second)
 	defer ticker.Stop()
 	updateStarted := false
+	var activeTunnels *tunnel.ClientManager
 	lastLogFlush := time.Now()
+	loginAvailable := false
+	sessionActive := false
+	lastState := tray.State{Mode: tray.Inactive, Message: "A verificar o estado ZTNA…"}
+
+	refreshStatus := func() {
+		status, heartbeatErr := client.Heartbeat(ctx, version)
+		if heartbeatErr != nil {
+			message := "Não foi possível confirmar o estado do agente. Será tentado novamente."
+			state := tray.State{Mode: tray.Disconnected, Message: message}
+			states <- state
+			if lastState.Mode != state.Mode || lastState.Message != state.Message {
+				record("warning", "agent.heartbeat_failed", heartbeatErr.Error())
+				log.Printf("agent heartbeat failed: %v", heartbeatErr)
+			}
+			lastState = state
+			loginAvailable = false
+			return
+		}
+
+		state := tray.State{Mode: tray.Pending, Message: status.Message, LoginAvailable: status.LoginAvailable}
+		if !status.LoginAvailable && sessionActive {
+			_ = client.Logout(context.Background())
+			sessionActive = false
+			record("warning", "agent.session_revoked", "Sessão ZTNA terminada porque a gateway ou o agente deixou de estar ativo")
+		}
+		switch status.Status {
+		case "active":
+			state.Mode = tray.Inactive
+			if sessionActive {
+				state.Mode = tray.Connected
+				state.Message = "Sessão ZTNA autenticada para a gateway " + status.GatewayName + "."
+			}
+		case "blocked":
+			state.Mode = tray.Blocked
+			sessionActive = false
+		default:
+			sessionActive = false
+		}
+		states <- state
+		lastState = state
+		loginAvailable = state.LoginAvailable
+	}
+
+	refreshStatus()
 
 	for {
-		if err := client.Heartbeat(ctx, version); err != nil {
-			states <- tray.Disconnected
-			record("error", "agent.heartbeat_failed", err.Error())
-			log.Printf("agent heartbeat failed: %v", err)
-		} else {
-			record("info", "agent.heartbeat", "Heartbeat enviado")
-		}
-		config, err := client.Config(ctx)
-		if err != nil {
-			states <- tray.Disconnected
-			record("error", "agent.config_read_failed", err.Error())
-			log.Printf("configuration read failed: %v", err)
-		} else {
-			states <- tray.Connected
-			record("info", "agent.config_refreshed", "Configuração ZTNA atualizada")
-			log.Printf("Portal revision=%d permitted_applications=%d relay=%s", config.Revision, len(config.Applications), config.RelayURL)
-			if config.InactivityTimeoutMinutes > 0 &&
-				activity.IdleDuration() >= time.Duration(config.InactivityTimeoutMinutes)*time.Minute {
-				_ = client.Logout(context.Background())
-				states <- tray.Inactive
-				record("warning", "agent.inactivity_disconnect", fmt.Sprintf("ZTNA desligado por inatividade após %d minutos", config.InactivityTimeoutMinutes))
-				log.Printf("ZTNA desligado por inatividade após %d minutos", config.InactivityTimeoutMinutes)
-				return
-			}
-			if config.AutoUpdateEnabled && !updateStarted {
-				updateStarted = true
-				go updates.New(updates.Config{
-					Repository:  envOrDefault("IWEBIT_ZTNA_GITHUB_REPOSITORY", "RDFonseca82/iWebIT_ZTNA"),
-					Channel:     config.UpdateChannel,
-					Interval:    6 * time.Hour,
-					RestartAfter: true,
-					Version:     version,
-				}).RunWindowsClient(ctx)
-			}
-		}
-		if time.Since(lastLogFlush) >= 5*time.Minute {
+		if sessionActive && time.Since(lastLogFlush) >= 5*time.Minute {
 			if err := runtimeLogs.Flush(ctx, 100, client.Logs); err != nil {
 				log.Printf("runtime log batch upload failed: %v", err)
 			} else {
@@ -157,7 +138,35 @@ func main() {
 		}
 
 		select {
+		case <-openLogin:
+			if !loginAvailable {
+				states <- tray.State{Mode: tray.Pending, Message: "O agente não está ativo ou não tem gateway definida. Contacte o administrador."}
+				continue
+			}
+			if err := authenticateUser(ctx, client, idSync, record); err != nil {
+				record("error", "agent.login_failed", err.Error())
+				states <- tray.State{Mode: tray.Inactive, Message: "Não foi possível iniciar sessão. Verifique os dados e tente novamente.", LoginAvailable: true}
+				log.Printf("ZTNA login failed: %v", err)
+				continue
+			}
+			sessionActive = true
+			if err := applyConfiguration(ctx, client, &updateStarted); err != nil {
+				sessionActive = false
+				_ = client.Logout(context.Background())
+				states <- tray.State{Mode: tray.Disconnected, Message: "A sessão foi autenticada, mas a configuração ZTNA não está disponível.", LoginAvailable: true}
+				log.Printf("ZTNA configuration read failed: %v", err)
+				continue
+			}
+			config, _ := client.Config(ctx)
+			activeTunnels, endpoints, err := tunnel.StartClient(ctx, config.Applications, func(ticketContext context.Context, applicationID int) (tunnel.ClientTicket, error) { issued, issueErr := client.TunnelTicket(ticketContext, applicationID); return tunnel.ClientTicket{RelayURL: issued.RelayURL, Ticket: issued.Ticket}, issueErr })
+			if err != nil || len(endpoints) == 0 { sessionActive=false; _=client.Logout(context.Background()); if activeTunnels!=nil{activeTunnels.Close()}; states<-tray.State{Mode:tray.Disconnected,Message:"Não foi possível criar os túneis ZTNA autorizados.",LoginAvailable:true}; continue }
+			for _, endpoint := range endpoints { log.Printf("ZTNA local tunnel %s (%s) available at %s", endpoint.Name, endpoint.Protocol, endpoint.Address) }
+			record("info", "agent.authenticated", "Sessão ZTNA autenticada; configuração e permissões obtidas do Portal")
+			refreshStatus()
 		case <-changePassword:
+			if !sessionActive {
+				continue
+			}
 			if err := changePasswordFlow(ctx, client); err != nil {
 				record("error", "agent.password_change_failed", err.Error())
 				log.Printf("alteração de password falhou: %v", err)
@@ -167,15 +176,79 @@ func main() {
 			}
 		case <-quitAgent:
 			_ = client.Logout(context.Background())
-			states <- tray.Inactive
+			states <- tray.State{Mode: tray.Inactive, Message: "ZTNA desligado."}
 			return
 		case <-ctx.Done():
 			_ = client.Logout(context.Background())
-			states <- tray.Inactive
+			states <- tray.State{Mode: tray.Inactive, Message: "ZTNA desligado."}
 			return
 		case <-ticker.C:
+			if sessionActive {
+				config, configErr := client.Config(ctx)
+				if configErr != nil {
+					states <- tray.State{Mode: tray.Disconnected, Message: "A ligação ZTNA foi interrompida. Será tentada nova ligação.", LoginAvailable: true}
+					log.Printf("ZTNA configuration read failed: %v", configErr)
+				} else if config.InactivityTimeoutMinutes > 0 && activity.IdleDuration() >= time.Duration(config.InactivityTimeoutMinutes)*time.Minute {
+					_ = client.Logout(context.Background())
+					sessionActive = false
+					record("warning", "agent.inactivity_disconnect", fmt.Sprintf("ZTNA desligado por inatividade após %d minutos", config.InactivityTimeoutMinutes))
+				}
+			}
+			refreshStatus()
 		}
 	}
+}
+
+func authenticateUser(ctx context.Context, client *controlplane.UserClient, idSync string, record func(string, string, string)) error {
+	username, password, err := collectStartupCredentials(idSync)
+	if err != nil {
+		return err
+	}
+	login, err := client.Login(ctx, username, password)
+	if err != nil {
+		return err
+	}
+	if !login.MFARequired {
+		return errors.New("o Portal não exigiu MFA; o acesso por password isolada foi recusado")
+	}
+	if login.Method == "sms" {
+		if err := client.RequestSMS(ctx, login.ChallengeToken); err != nil {
+			return err
+		}
+	}
+	code, err := collectMFACode(login.Method)
+	if err != nil {
+		return err
+	}
+	session, err := client.VerifyMFA(ctx, login.ChallengeToken, strings.TrimSpace(code))
+	if err != nil {
+		return err
+	}
+	if err := saveSession(session); err != nil {
+		log.Printf("warning: could not persist session metadata: %v", err)
+	}
+	record("info", "agent.mfa_verified", "MFA ZTNA validado")
+	log.Printf("ZTNA user authenticated; session expires at %s", session.ExpiresAt)
+	return nil
+}
+
+func applyConfiguration(ctx context.Context, client *controlplane.UserClient, updateStarted *bool) error {
+	config, err := client.Config(ctx)
+	if err != nil {
+		return err
+	}
+	log.Printf("Portal revision=%d permitted_applications=%d relay=%s", config.Revision, len(config.Applications), config.RelayURL)
+	if config.AutoUpdateEnabled && !*updateStarted {
+		*updateStarted = true
+		go updates.New(updates.Config{
+			Repository:   envOrDefault("IWEBIT_ZTNA_GITHUB_REPOSITORY", "RDFonseca82/iWebIT_ZTNA"),
+			Channel:      config.UpdateChannel,
+			Interval:     6 * time.Hour,
+			RestartAfter: true,
+			Version:      version,
+		}).RunWindowsClient(ctx)
+	}
+	return nil
 }
 
 func changePasswordFlow(ctx context.Context, client *controlplane.UserClient) error {
@@ -230,7 +303,11 @@ func saveSession(session controlplane.UserSession) error {
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return err
 	}
-	data, err := json.MarshalIndent(session, "", "  ")
+	// The bearer token must remain process-memory only.  The local file is
+	// intentionally just operational metadata and cannot revive a session.
+	data, err := json.MarshalIndent(struct {
+		ExpiresAt string `json:"expires_at"`
+	}{ExpiresAt: session.ExpiresAt}, "", "  ")
 	if err != nil {
 		return err
 	}

@@ -28,6 +28,16 @@ type AgentEnrollment struct {
 	Status      string `json:"status"`
 }
 
+// AgentStatus is deliberately limited to operational state. It contains no
+// gateway address, secret or policy data and can safely be read while an agent
+// is still pending administrator approval.
+type AgentStatus struct {
+	Status         string `json:"status"`
+	GatewayName    string `json:"gateway_name"`
+	LoginAvailable bool   `json:"login_available"`
+	Message        string `json:"message"`
+}
+
 type UserLoginResponse struct {
 	Success       bool   `json:"success"`
 	MFARequired   bool   `json:"mfa_required"`
@@ -40,6 +50,7 @@ type UserSession struct {
 	Token     string `json:"token"`
 	ExpiresAt string `json:"expires_at"`
 }
+type RelayTicket struct { RelayURL string `json:"relay_url"`; Ticket string `json:"ticket"` }
 
 type UserConfig struct {
 	Revision          int64            `json:"revision"`
@@ -87,10 +98,14 @@ func EnrollWindowsAgent(ctx context.Context, baseURL, idSync, hostname, windowsU
 	return response.Agent, nil
 }
 
-func (c *UserClient) Heartbeat(ctx context.Context, version string) error {
-	return c.request(ctx, http.MethodPost, "/api/v1/ztna/client/heartbeat", map[string]string{
+func (c *UserClient) Heartbeat(ctx context.Context, version string) (AgentStatus, error) {
+	var response struct {
+		Agent AgentStatus `json:"agent"`
+	}
+	err := c.request(ctx, http.MethodPost, "/api/v1/ztna/client/heartbeat", map[string]string{
 		"agent_key": c.agentKey, "agent_secret": c.agentSecret, "agent_version": version,
-	}, nil, false)
+	}, &response, false)
+	return response.Agent, err
 }
 
 func (c *UserClient) Logs(ctx context.Context, events []logbuffer.Event) error {
@@ -146,6 +161,11 @@ func (c *UserClient) Config(ctx context.Context) (UserConfig, error) {
 		return response.Config, err
 	}
 	return response.Config, nil
+}
+func (c *UserClient) TunnelTicket(ctx context.Context, applicationID int) (RelayTicket, error) {
+	var response struct { RelayURL string `json:"relay_url"`; Ticket string `json:"ticket"` }
+	err:=c.request(ctx,http.MethodPost,"/api/v1/ztna/client/tunnel-ticket",map[string]int{"application_id":applicationID},&response,true)
+	return RelayTicket{RelayURL:response.RelayURL,Ticket:response.Ticket},err
 }
 
 func (c *UserClient) Logout(ctx context.Context) error {

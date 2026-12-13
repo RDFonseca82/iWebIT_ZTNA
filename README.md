@@ -6,6 +6,8 @@ O Portal é a autoridade de licenciamento, enrollment, configuração, MFA, audi
 
 `https://agent.iwebit.app/`
 
+O plano de dados opcional é `wss://ztna.iwebit.app`: um relay Ubuntu dedicado, comum a todos os clientes, que usa apenas TCP/443. É necessário para acesso fiável sem publicar gateways ou abrir portas nas redes das empresas.
+
 ## Instalação do Gateway Linux
 
 1. No Portal, o administrador gera um token de instalação de utilização única.
@@ -48,13 +50,14 @@ Instalação silenciosa:
 msiexec /i iwebit-ztna_windows_amd64.msi /qn /norestart IDSYNC=IDSYNC_DA_EMPRESA
 ```
 
-Depois, o agente usa o endpoint fixo, pede utilizador/password e exige Google Authenticator ou SMS antes de iniciar a sessão ZTNA.
+Depois da instalação, o agente é iniciado imediatamente e é configurado para iniciar em cada sessão Windows; o ícone iWebIT ZTNA aparece junto ao relógio. Enquanto o administrador não associar o computador a uma gateway aprovada no Portal, o agente apresenta o estado pendente e não disponibiliza o login. Depois da associação, o menu **Abrir iWebIT ZTNA** pede utilizador/password e Google Authenticator ou SMS antes de criar a sessão e obter as permissões definidas no Portal.
+
+> A sessão, MFA e obtenção de permissões já são controladas pelo Portal. O protocolo de transporte de dados (o túnel efetivo entre o cliente e a gateway) é uma fase própria: não existe ainda implementação de data plane neste repositório e o agente não anuncia falsamente um túnel estabelecido.
 
 Para desenvolvimento ou instalação manual:
 
 ```powershell
 $env:IWEBIT_ZTNA_ID_SYNC='IDSYNC_DA_EMPRESA'
-$env:IWEBIT_ZTNA_USERNAME='utilizador-windows'
 .\iwebit-ztna-client.exe
 ```
 

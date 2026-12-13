@@ -12,6 +12,7 @@ import (
 	"github.com/RDFonseca82/iWebIT_ZTNA/internal/logbuffer"
 	"github.com/RDFonseca82/iWebIT_ZTNA/internal/controlplane"
 	"github.com/RDFonseca82/iWebIT_ZTNA/internal/updates"
+	"github.com/RDFonseca82/iWebIT_ZTNA/internal/tunnel"
 )
 
 type Agent struct {
@@ -84,8 +85,16 @@ func (a *Agent) Run(ctx context.Context) error {
 		})
 		go updater.Run(ctx)
 	}
+	if portalConfigLoaded && portalConfig.RelayURL != "" {
+		go tunnel.RunGateway(ctx, tunnel.GatewayOptions{
+			RelayURL: portalConfig.RelayURL,
+			Ticket: func(ticketContext context.Context) (string, error) { issued, issueErr := client.RelayTicket(ticketContext); return issued.Ticket, issueErr },
+			Applications: func() []map[string]any { return portalConfig.Applications },
+		})
+	}
 
 	transport := "pending"
+	if portalConfigLoaded && portalConfig.RelayURL != "" { transport = "relay" }
 	var revision int64
 	if portalConfig.Revision > 0 {
 		revision = portalConfig.Revision

@@ -1,0 +1,21 @@
+[Unit]
+Description=iWebIT ZTNA Relay
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=iwebit-ztna
+Group=iwebit-ztna
+EnvironmentFile=/etc/iwebit-ztna-relay/relay.env
+ExecStart=/usr/local/lib/iwebit-ztna/iwebit-ztna-relay
+Restart=always
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/iwebit-ztna-relay
+
+[Install]
+WantedBy=multi-user.target

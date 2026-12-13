@@ -1,12 +1,15 @@
 param(
-    [string]$ConnectorKey = "",
+    [string]$IdSync = "",
     [string]$Repository = "RDFonseca82/iWebIT_ZTNA",
     [string]$Version = "latest"
 )
 
 $ErrorActionPreference = "Stop"
-if ([string]::IsNullOrWhiteSpace($ConnectorKey)) {
-    throw "ConnectorKey is required."
+if ([string]::IsNullOrWhiteSpace($IdSync)) {
+    $IdSync = Read-Host "IdSync da empresa"
+}
+if ([string]::IsNullOrWhiteSpace($IdSync)) {
+    throw "IdSync is required."
 }
 
 if ($Version -eq "latest") {
@@ -29,14 +32,19 @@ try {
         throw "Windows MSI checksum validation failed."
     }
 
-    $arguments = @("/i", $msi, "/qn", "/norestart", "CONNECTOR_KEY=$ConnectorKey")
+    $arguments = @("/i", $msi, "/qn", "/norestart", "IDSYNC=$IdSync")
     $process = Start-Process -FilePath "msiexec.exe" -ArgumentList $arguments -Wait -PassThru
     if ($process.ExitCode -ne 0) {
         throw "MSI installation failed with exit code $($process.ExitCode)."
     }
 
+    $agentExecutable = Join-Path ${env:ProgramFiles} "iWebIT ZTNA\iwebit-ztna-client.exe"
+    if (Test-Path -LiteralPath $agentExecutable) {
+        Start-Process -FilePath $agentExecutable -WorkingDirectory (Split-Path -Parent $agentExecutable)
+    }
+
     Write-Host "Installed iWebIT ZTNA Windows Agent from MSI."
-    Write-Host "Start it from the iWebIT ZTNA folder in the Start Menu."
+    Write-Host "O agente será registado como pendente. Um administrador deve associá-lo a uma gateway no Portal antes de poder iniciar sessão."
 }
 finally {
     Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue

@@ -1,0 +1,71 @@
+package main
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"log"
+	"net/http"
+	"os"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/RDFonseca82/iWebIT_ZTNA/internal/tunnel"
+	"github.com/gorilla/websocket"
+)
+
+type hello struct { Type string `json:"type"`; Ticket string `json:"ticket"` }
+type command struct { Type string `json:"type"`; StreamID string `json:"stream_id,omitempty"`; OK bool `json:"ok,omitempty"`; Error string `json:"error,omitempty"`; Application tunnel.Ticket `json:"application,omitempty"` }
+
+type gateway struct {
+	connector string
+	conn *websocket.Conn
+	write sync.Mutex
+	streams map[string]*bridge
+	mu sync.Mutex
+}
+type bridge struct { id string; client *websocket.Conn; clientWrite sync.Mutex; ready chan error }
+type relay struct { key string; mu sync.Mutex; gateways map[string]*gateway; used map[string]int64; upgrader websocket.Upgrader }
+
+func main() {
+	key := strings.TrimSpace(os.Getenv("IWEBIT_ZTNA_RELAY_SIGNING_KEY"))
+	if len(key) < 32 { log.Fatal("IWEBIT_ZTNA_RELAY_SIGNING_KEY must contain at least 32 characters") }
+	listen := strings.TrimSpace(os.Getenv("IWEBIT_ZTNA_RELAY_LISTEN")); if listen == "" { listen = "127.0.0.1:9100" }
+	r := &relay{key:key, gateways:map[string]*gateway{}, used:map[string]int64{}, upgrader:websocket.Upgrader{CheckOrigin: func(*http.Request) bool { return true }, ReadBufferSize:32*1024, WriteBufferSize:32*1024}}
+	mux := http.NewServeMux(); mux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request){ w.WriteHeader(http.StatusNoContent) }); mux.HandleFunc("/v1/gateway", r.gatewayHandler); mux.HandleFunc("/v1/client", r.clientHandler)
+	server := &http.Server{Addr:listen, Handler:mux, ReadHeaderTimeout:10*time.Second, IdleTimeout:90*time.Second}
+	log.Printf("iWebIT ZTNA relay listening on %s", listen)
+	log.Fatal(server.ListenAndServe())
+}
+
+func (r *relay) upgrade(w http.ResponseWriter, req *http.Request) (*websocket.Conn, tunnel.Ticket, error) {
+	conn, err := r.upgrader.Upgrade(w, req, nil); if err != nil { return nil, tunnel.Ticket{}, err }
+	_ = conn.SetReadDeadline(time.Now().Add(15*time.Second)); var h hello; if err := conn.ReadJSON(&h); err != nil { conn.Close(); return nil, tunnel.Ticket{}, err }; _ = conn.SetReadDeadline(time.Time{})
+	t, err := tunnel.VerifyTicket(h.Ticket, r.key, time.Now()); if err != nil { conn.Close(); return nil, tunnel.Ticket{}, err }; return conn, t, nil
+}
+func (r *relay) gatewayHandler(w http.ResponseWriter, req *http.Request) {
+	conn, ticket, err := r.upgrade(w, req); if err != nil || ticket.Role != "gateway" { if conn != nil { conn.Close() }; return }
+	g := &gateway{connector:ticket.ConnectorKey, conn:conn, streams:map[string]*bridge{}}
+	r.mu.Lock(); previous:=r.gateways[g.connector]; r.gateways[g.connector]=g; r.mu.Unlock(); if previous != nil { previous.conn.Close() }
+	defer func(){ r.mu.Lock(); if r.gateways[g.connector] == g { delete(r.gateways,g.connector) }; r.mu.Unlock(); g.closeAll(errors.New("gateway disconnected")); conn.Close() }()
+	for { kind, data, err:=conn.ReadMessage(); if err!=nil{return}; if kind==websocket.TextMessage { var c command; if json.Unmarshal(data,&c)!=nil{continue}; if c.Type=="open_result" { g.mu.Lock(); b:=g.streams[c.StreamID]; g.mu.Unlock(); if b!=nil { if c.OK { b.ready<-nil } else { b.ready<-errors.New(c.Error) } } } } else if kind==websocket.BinaryMessage && len(data)>16 { id:=string(data[:16]); g.mu.Lock(); b:=g.streams[id]; g.mu.Unlock(); if b!=nil { b.clientWrite.Lock(); _=b.client.WriteMessage(websocket.BinaryMessage,data[16:]); b.clientWrite.Unlock() } } }
+}
+func (r *relay) clientHandler(w http.ResponseWriter, req *http.Request) {
+	conn, ticket, err := r.upgrade(w, req); if err != nil || ticket.Role != "client" { if conn != nil { conn.Close() }; return }; defer conn.Close()
+	if !r.consume(ticket) { _=conn.WriteJSON(command{Type:"error",Error:"ticket_replayed"}); return }
+	r.mu.Lock(); g:=r.gateways[ticket.ConnectorKey]; r.mu.Unlock(); if g==nil { _=conn.WriteJSON(command{Type:"error",Error:"gateway_offline"}); return }
+	id:=randomID(); b:=&bridge{id:id,client:conn,ready:make(chan error,1)}; g.mu.Lock(); g.streams[id]=b; g.mu.Unlock(); defer func(){g.mu.Lock();delete(g.streams,id);g.mu.Unlock();g.control(command{Type:"close",StreamID:id})}()
+	if err:=g.control(command{Type:"open",StreamID:id,Application:ticket});err!=nil { return }
+	select { case err:=<-b.ready: if err!=nil { _=conn.WriteJSON(command{Type:"error",Error:"target_unavailable"});return }; case <-time.After(15*time.Second): _=conn.WriteJSON(command{Type:"error",Error:"gateway_timeout"});return }
+	if err:=conn.WriteJSON(command{Type:"ready"});err!=nil{return}
+	for { kind,data,err:=conn.ReadMessage();if err!=nil{return};if kind==websocket.BinaryMessage { payload:=append([]byte(id),data...);if g.binary(payload)!=nil{return} } }
+}
+func (r *relay) consume(ticket tunnel.Ticket) bool { r.mu.Lock();defer r.mu.Unlock();now:=time.Now().Unix();for id,exp:=range r.used{if exp<now{delete(r.used,id)}};if _,exists:=r.used[ticket.ID];exists{return false};r.used[ticket.ID]=ticket.ExpiresAt;return true }
+func (g *gateway) control(c command) error { g.write.Lock();defer g.write.Unlock();return g.conn.WriteJSON(c) }
+func (g *gateway) binary(data []byte) error { g.write.Lock();defer g.write.Unlock();return g.conn.WriteMessage(websocket.BinaryMessage,data) }
+func (g *gateway) closeAll(err error) { g.mu.Lock();defer g.mu.Unlock();for _,b:=range g.streams{select{case b.ready<-err:default:{}};b.client.Close()};g.streams=map[string]*bridge{} }
+func randomID() string { b:=make([]byte,12);_,_=rand.Read(b);return base64.RawURLEncoding.EncodeToString(b) }
+var _ = context.Background
