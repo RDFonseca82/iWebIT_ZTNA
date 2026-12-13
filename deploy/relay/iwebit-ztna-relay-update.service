@@ -1,0 +1,15 @@
+[Unit]
+Description=Check and install verified iWebIT ZTNA Relay updates
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=root
+EnvironmentFile=/etc/iwebit-ztna-relay/relay.env
+ExecStart=/usr/local/lib/iwebit-ztna/iwebit-ztna-relay --update
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/usr/local/lib/iwebit-ztna /var/lib/iwebit-ztna-relay

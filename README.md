@@ -33,6 +33,19 @@ No Portal, os logs podem ser consultados na página individual de cada gateway o
 - `POST /api/v1/ztna/connectors/{connectorKey}/logs`
 - `POST /api/v1/ztna/client/logs`
 
+## Relay Ubuntu: atualização e telemetria
+
+O relay dedicado em `ztna.iwebit.app` é atualizado por um `systemd timer` próprio, de seis em seis horas (com atraso aleatório para evitar picos). Antes de substituir o binário, compara o SHA-256 publicado em `checksums.txt`; só depois reinicia o serviço do relay. A gateway Linux usa o mesmo modelo de verificação periódica, através do serviço `iwebit-ztna`.
+
+O relay não recebe credenciais de empresas nem sessões de utilizadores. Para o Portal apresentar a versão instalada, ligações ativas e diagnósticos, configure no relay uma chave independente:
+
+```ini
+IWEBIT_ZTNA_CONTROL_PLANE_URL=https://agent.iwebit.app
+IWEBIT_ZTNA_RELAY_API_KEY=<segredo-aleatorio-com-pelo-menos-32-caracteres>
+```
+
+Defina o mesmo valor, apenas no ambiente do Portal, em `ZTNA_RELAY_API_KEY`. A telemetria envia estado a cada minuto e logs em lotes de até 50 eventos/64 KiB a cada cinco minutos. Eventos não entregues permanecem na fila local protegida até à tentativa seguinte.
+
 ## API do gateway
 
 - `POST /api/v1/ztna/enroll`

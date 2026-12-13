@@ -9,13 +9,20 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/RDFonseca82/iWebIT_ZTNA/internal/logbuffer"
+	"github.com/RDFonseca82/iWebIT_ZTNA/internal/relaytelemetry"
 	"github.com/RDFonseca82/iWebIT_ZTNA/internal/tunnel"
+	"github.com/RDFonseca82/iWebIT_ZTNA/internal/updates"
 	"github.com/gorilla/websocket"
 )
+
+var version = "dev"
 
 type hello struct { Type string `json:"type"`; Ticket string `json:"ticket"` }
 type command struct { Type string `json:"type"`; StreamID string `json:"stream_id,omitempty"`; OK bool `json:"ok,omitempty"`; Error string `json:"error,omitempty"`; Application tunnel.Ticket `json:"application,omitempty"` }
@@ -28,18 +35,59 @@ type gateway struct {
 	mu sync.Mutex
 }
 type bridge struct { id string; client *websocket.Conn; clientWrite sync.Mutex; ready chan error }
-type relay struct { key string; mu sync.Mutex; gateways map[string]*gateway; used map[string]int64; upgrader websocket.Upgrader }
+type relay struct { key string; mu sync.Mutex; gateways map[string]*gateway; used map[string]int64; upgrader websocket.Upgrader; startedAt time.Time }
 
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "--update" {
+		runUpdate()
+		return
+	}
 	key := strings.TrimSpace(os.Getenv("IWEBIT_ZTNA_RELAY_SIGNING_KEY"))
 	if len(key) < 32 { log.Fatal("IWEBIT_ZTNA_RELAY_SIGNING_KEY must contain at least 32 characters") }
 	listen := strings.TrimSpace(os.Getenv("IWEBIT_ZTNA_RELAY_LISTEN")); if listen == "" { listen = "127.0.0.1:9100" }
-	r := &relay{key:key, gateways:map[string]*gateway{}, used:map[string]int64{}, upgrader:websocket.Upgrader{CheckOrigin: func(*http.Request) bool { return true }, ReadBufferSize:32*1024, WriteBufferSize:32*1024}}
-	mux := http.NewServeMux(); mux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request){ w.WriteHeader(http.StatusNoContent) }); mux.HandleFunc("/v1/gateway", r.gatewayHandler); mux.HandleFunc("/v1/client", r.clientHandler)
+	r := &relay{key:key, gateways:map[string]*gateway{}, used:map[string]int64{}, startedAt:time.Now().UTC(), upgrader:websocket.Upgrader{CheckOrigin: func(*http.Request) bool { return true }, ReadBufferSize:32*1024, WriteBufferSize:32*1024}}
+	logs := logbuffer.New(filepath.Join(dataDir(), "runtime-logs.jsonl"))
+	record := func(severity, eventType, message string) { if err:=logs.Add(logbuffer.Event{Severity:severity,EventType:eventType,Message:message,OccurredAt:time.Now().UTC()});err!=nil{log.Printf("relay log queue failed: %v",err)} }
+	record("info", "relay.started", "Relay ZTNA iniciado na versão "+version)
+	if telemetry, err:=relaytelemetry.New(envOrDefault("IWEBIT_ZTNA_CONTROL_PLANE_URL", "https://agent.iwebit.app"), os.Getenv("IWEBIT_ZTNA_RELAY_API_KEY"));err!=nil { log.Printf("relay telemetry disabled: %v",err); record("warning", "relay.telemetry_disabled", "Telemetria do relay não configurada") } else { go r.telemetryLoop(context.Background(), telemetry, logs) }
+	mux := http.NewServeMux(); mux.HandleFunc("/healthz", r.healthHandler); mux.HandleFunc("/v1/gateway", r.gatewayHandler); mux.HandleFunc("/v1/client", r.clientHandler)
 	server := &http.Server{Addr:listen, Handler:mux, ReadHeaderTimeout:10*time.Second, IdleTimeout:90*time.Second}
 	log.Printf("iWebIT ZTNA relay listening on %s", listen)
 	log.Fatal(server.ListenAndServe())
 }
+
+func (r *relay) healthHandler(w http.ResponseWriter, _ *http.Request) {
+	gateways, clients := r.connections()
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	_ = json.NewEncoder(w).Encode(map[string]any{"status":"ok","version":version,"started_at":r.startedAt,"active_gateways":gateways,"active_clients":clients})
+}
+
+func (r *relay) connections() (int, int) {
+	r.mu.Lock(); defer r.mu.Unlock()
+	clients:=0; for _, gateway:=range r.gateways { gateway.mu.Lock(); clients+=len(gateway.streams); gateway.mu.Unlock() }
+	return len(r.gateways),clients
+}
+
+func (r *relay) telemetryLoop(ctx context.Context, client *relaytelemetry.Client, logs *logbuffer.Buffer) {
+	ticker:=time.NewTicker(time.Minute); defer ticker.Stop(); lastFlush:=time.Time{}
+	for {
+		gateways, clients:=r.connections()
+		if err:=client.Status(ctx, relaytelemetry.Status{Name:envOrDefault("IWEBIT_ZTNA_RELAY_NAME", "ztna.iwebit.app"),Version:version,StartedAt:r.startedAt,ActiveGateways:gateways,ActiveClients:clients,QueuedEvents:logs.Pending(10000)});err!=nil { log.Printf("relay telemetry status failed: %v",err) }
+		if lastFlush.IsZero() || time.Since(lastFlush)>=5*time.Minute { if err:=logs.FlushLimited(ctx,50,64*1024,client.Logs);err!=nil{log.Printf("relay telemetry batch failed: %v",err)}else{lastFlush=time.Now()} }
+		select { case <-ctx.Done(): return; case <-ticker.C: }
+	}
+}
+
+func runUpdate() {
+	logs:=logbuffer.New(filepath.Join(dataDir(), "runtime-logs.jsonl"))
+	report:=func(severity,eventType,message string){ _=logs.Add(logbuffer.Event{Severity:severity,EventType:eventType,Message:message,OccurredAt:time.Now().UTC()}); log.Printf("%s: %s",eventType,message) }
+	if !boolEnv("IWEBIT_ZTNA_RELAY_AUTO_UPDATE", true) { return }
+	updates.NewBinary(updates.BinaryConfig{Repository:envOrDefault("IWEBIT_ZTNA_GITHUB_REPOSITORY","RDFonseca82/iWebIT_ZTNA"),AssetName:"iwebit-ztna_relay_linux_amd64",ServiceName:"iwebit-ztna-relay",TargetPath:"/usr/local/lib/iwebit-ztna/iwebit-ztna-relay",Version:version,Interval:6*time.Hour,RestartAfter:true,Report:report}).Check(context.Background())
+}
+
+func dataDir() string { return envOrDefault("IWEBIT_ZTNA_RELAY_DATA_DIR", "/var/lib/iwebit-ztna-relay") }
+func envOrDefault(key, fallback string) string { if value:=strings.TrimSpace(os.Getenv(key));value!=""{return value};return fallback }
+func boolEnv(key string, fallback bool) bool { value:=strings.TrimSpace(os.Getenv(key));if value==""{return fallback};parsed,err:=strconv.ParseBool(value);return err==nil&&parsed }
 
 func (r *relay) upgrade(w http.ResponseWriter, req *http.Request) (*websocket.Conn, tunnel.Ticket, error) {
 	conn, err := r.upgrader.Upgrade(w, req, nil); if err != nil { return nil, tunnel.Ticket{}, err }
