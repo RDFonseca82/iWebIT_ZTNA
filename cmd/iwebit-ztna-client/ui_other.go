@@ -28,6 +28,12 @@ func ensureConfiguredIdSync() (string, error) {
 
 func showConnectionDashboard(string, []tunnel.Endpoint) {}
 
+// The desktop client is Windows-only.  Keep the shared control flow buildable
+// for Linux tooling without attempting to render a local graphical dialog.
+func showNativeNotice(string, string) {}
+
+func showNativeError(string, string) {}
+
 func collectStartupCredentials(idSync string) (string, string, error) {
 	username := strings.TrimSpace(os.Getenv("IWEBIT_ZTNA_USERNAME"))
 	password := os.Getenv("IWEBIT_ZTNA_PASSWORD")
