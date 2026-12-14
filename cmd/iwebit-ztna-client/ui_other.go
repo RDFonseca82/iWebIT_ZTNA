@@ -3,12 +3,25 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"strings"
 )
 
 func configuredIdSync() string {
 	return strings.TrimSpace(os.Getenv("IWEBIT_ZTNA_ID_SYNC"))
+}
+
+// The interactive enrollment fallback is Windows-specific because the tray
+// client only ships for Windows.  Keep non-Windows builds explicit so tests
+// and future command-line tooling fail safely instead of registering without
+// the company IdSync.
+func ensureConfiguredIdSync() (string, error) {
+	idSync := configuredIdSync()
+	if idSync == "" {
+		return "", fmt.Errorf("IWEBIT_ZTNA_ID_SYNC is required for first registration")
+	}
+	return idSync, nil
 }
 
 func collectStartupCredentials(idSync string) (string, string, error) {
