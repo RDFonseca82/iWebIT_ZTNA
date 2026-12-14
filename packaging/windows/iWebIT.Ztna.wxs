@@ -12,8 +12,6 @@
     <SummaryInformation Description="iWebIT ZTNA Windows Agent" />
     <MajorUpgrade DowngradeErrorMessage="Já está instalada uma versão mais recente do iWebIT ZTNA Agent." />
     <MediaTemplate EmbedCab="yes" />
-    <Icon Id="ZtnaApplicationIcon" SourceFile="..\..\internal\tray\assets\iwebit-ztna.ico" />
-    <Property Id="ARPPRODUCTICON" Value="ZtnaApplicationIcon" />
 
     <Property Id="IDSYNC" Secure="yes" />
     <Property Id="WIXUI_INSTALLDIR" Value="ZTNAFOLDER" />
@@ -60,7 +58,6 @@
           Directory="APPLICATIONPROGRAMSFOLDER"
           Name="iWebIT ZTNA Agent"
           Description="Abrir o agente iWebIT ZTNA"
-          Icon="ZtnaApplicationIcon"
           Target="[!AgentExecutableFile]"
           WorkingDirectory="ZTNAFOLDER" />
       <Shortcut
@@ -68,7 +65,6 @@
           Directory="StartupFolder"
           Name="iWebIT ZTNA Agent"
           Description="Iniciar o agente iWebIT ZTNA com o Windows"
-          Icon="ZtnaApplicationIcon"
           Target="[!AgentExecutableFile]"
           WorkingDirectory="ZTNAFOLDER" />
       <Shortcut
@@ -76,7 +72,6 @@
           Directory="CommonDesktopFolder"
           Name="iWebIT ZTNA"
           Description="Abrir o agente iWebIT ZTNA"
-          Icon="ZtnaApplicationIcon"
           Target="[!AgentExecutableFile]"
           WorkingDirectory="ZTNAFOLDER" />
       <RemoveFolder Id="RemoveApplicationProgramsFolder" Directory="APPLICATIONPROGRAMSFOLDER" On="uninstall" />
