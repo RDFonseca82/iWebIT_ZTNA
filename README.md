@@ -37,14 +37,15 @@ No Portal, os logs podem ser consultados na página individual de cada gateway o
 
 O relay dedicado em `ztna.iwebit.app` é atualizado por um `systemd timer` próprio, de seis em seis horas (com atraso aleatório para evitar picos). Antes de substituir o binário, compara o SHA-256 publicado em `checksums.txt`; só depois reinicia o serviço do relay. A gateway Linux usa o mesmo modelo de verificação periódica, através do serviço `iwebit-ztna`.
 
-O relay não recebe credenciais de empresas nem sessões de utilizadores. Para o Portal apresentar a versão instalada, ligações ativas e diagnósticos, configure no relay uma chave independente:
+O relay não recebe credenciais de empresas nem sessões de utilizadores. A instalação tem de criar `/etc/iwebit-ztna-relay/relay.env` com as duas chaves configuradas no Portal:
 
-```ini
-IWEBIT_ZTNA_CONTROL_PLANE_URL=https://agent.iwebit.app
-IWEBIT_ZTNA_RELAY_API_KEY=<segredo-aleatorio-com-pelo-menos-32-caracteres>
+```bash
+export IWEBIT_ZTNA_RELAY_API_KEY='<mesma chave ZTNA_RELAY_API_KEY do Portal>'
+export IWEBIT_ZTNA_RELAY_SIGNING_KEY='<mesma chave ZTNA_RELAY_SIGNING_KEY do Portal>'
+curl -fsSL -L https://github.com/RDFonseca82/iWebIT_ZTNA/raw/refs/heads/main/deploy/relay/install.sh | sudo -E bash
 ```
 
-Defina o mesmo valor, apenas no ambiente do Portal, em `ZTNA_RELAY_API_KEY`. A telemetria envia estado a cada minuto e logs em lotes de até 50 eventos/64 KiB a cada cinco minutos. Eventos não entregues permanecem na fila local protegida até à tentativa seguinte.
+O instalador valida o binário e os checksums, cria o utilizador de serviço, grava o ambiente, instala os três units systemd e ativa o relay e o timer de atualização. A telemetria envia estado a cada minuto e logs em lotes de até 50 eventos/64 KiB a cada cinco minutos. Eventos não entregues permanecem na fila local protegida até à tentativa seguinte.
 
 ## API do gateway
 
