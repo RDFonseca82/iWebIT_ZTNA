@@ -2,6 +2,6 @@
 
 package main
 
-func acquireSingleInstance() (bool, func(), error) {
-	return true, func() {}, nil
+func acquireSingleInstance() (bool, func(), <-chan struct{}, error) {
+	return true, func() {}, nil, nil
 }

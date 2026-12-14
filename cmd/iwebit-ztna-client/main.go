@@ -26,7 +26,7 @@ import (
 var version = "dev"
 
 func main() {
-	primary, release, instanceErr := acquireSingleInstance()
+	primary, release, openExisting, instanceErr := acquireSingleInstance()
 	if instanceErr != nil {
 		log.Fatalf("could not initialise the ZTNA single-instance guard: %v", instanceErr)
 	}
@@ -167,6 +167,61 @@ func main() {
 	}
 
 	refreshStatus()
+	if !loginAvailable {
+		go showNativeNotice("iWebIT ZTNA", lastState.Message+"\n\nO agente continuará ativo junto ao relógio e avisará quando a gateway estiver pronta.")
+	}
+
+	handleOpen := func() {
+		if sessionActive && len(activeEndpoints) > 0 {
+			go showConnectionDashboard(activeGatewayName, activeEndpoints)
+			return
+		}
+		if !loginAvailable {
+			message := "O agente não está ativo ou não tem gateway definida. Contacte o administrador."
+			states <- tray.State{Mode: tray.Pending, Message: message}
+			go showNativeNotice("iWebIT ZTNA", message)
+			return
+		}
+		if err := authenticateUser(ctx, client, idSync, record); err != nil {
+			record("error", "agent.login_failed", err.Error())
+			states <- tray.State{Mode: tray.Inactive, Message: "Não foi possível iniciar sessão. Verifique os dados e tente novamente.", LoginAvailable: true}
+			log.Printf("ZTNA login failed: %v", err)
+			go showNativeError("Não foi possível iniciar sessão", userFacingLoginError(err))
+			return
+		}
+		sessionActive = true
+		if err := applyConfiguration(ctx, client, &updateStarted); err != nil {
+			sessionActive = false
+			_ = client.Logout(context.Background())
+			states <- tray.State{Mode: tray.Disconnected, Message: "A sessão foi autenticada, mas a configuração ZTNA não está disponível.", LoginAvailable: true}
+			log.Printf("ZTNA configuration read failed: %v", err)
+			go showNativeError("Sessão iniciada, mas sem configuração", "A autenticação foi aceite, mas ainda não foi possível obter as aplicações autorizadas. Tente novamente dentro de momentos.")
+			return
+		}
+		config, _ := client.Config(ctx)
+		if activeTunnels != nil {
+			activeTunnels.Close()
+			activeTunnels = nil
+		}
+		activeEndpoints = nil
+		var endpoints []tunnel.Endpoint
+		var tunnelErr error
+		activeTunnels, endpoints, tunnelErr = tunnel.StartClient(ctx, config.Applications, func(ticketContext context.Context, applicationID int) (tunnel.ClientTicket, error) { issued, issueErr := client.TunnelTicket(ticketContext, applicationID); return tunnel.ClientTicket{RelayURL: issued.RelayURL, Ticket: issued.Ticket}, issueErr })
+		if tunnelErr != nil || len(endpoints) == 0 {
+			sessionActive = false
+			_ = client.Logout(context.Background())
+			if activeTunnels != nil { activeTunnels.Close(); activeTunnels = nil }
+			activeEndpoints = nil
+			states <- tray.State{Mode: tray.Disconnected, Message: "Não foi possível criar os túneis ZTNA autorizados.", LoginAvailable: true}
+			go showNativeError("Não foi possível criar o túnel", "A sessão foi terminada por segurança. Confirme se existem aplicações autorizadas e uma gateway ativa no Portal.")
+			return
+		}
+		activeEndpoints = endpoints
+		for _, endpoint := range endpoints { log.Printf("ZTNA local tunnel %s (%s) available at %s", endpoint.Name, endpoint.Protocol, endpoint.Address) }
+		record("info", "agent.authenticated", "Sessão ZTNA autenticada; configuração e permissões obtidas do Portal")
+		refreshStatus()
+		go showConnectionDashboard(activeGatewayName, activeEndpoints)
+	}
 
 	for {
 		if sessionActive && time.Since(lastLogFlush) >= 5*time.Minute {
@@ -179,43 +234,9 @@ func main() {
 
 		select {
 		case <-openLogin:
-			if sessionActive && len(activeEndpoints) > 0 {
-				go showConnectionDashboard(activeGatewayName, activeEndpoints)
-				continue
-			}
-			if !loginAvailable {
-				states <- tray.State{Mode: tray.Pending, Message: "O agente não está ativo ou não tem gateway definida. Contacte o administrador."}
-				continue
-			}
-			if err := authenticateUser(ctx, client, idSync, record); err != nil {
-				record("error", "agent.login_failed", err.Error())
-				states <- tray.State{Mode: tray.Inactive, Message: "Não foi possível iniciar sessão. Verifique os dados e tente novamente.", LoginAvailable: true}
-				log.Printf("ZTNA login failed: %v", err)
-				continue
-			}
-			sessionActive = true
-			if err := applyConfiguration(ctx, client, &updateStarted); err != nil {
-				sessionActive = false
-				_ = client.Logout(context.Background())
-				states <- tray.State{Mode: tray.Disconnected, Message: "A sessão foi autenticada, mas a configuração ZTNA não está disponível.", LoginAvailable: true}
-				log.Printf("ZTNA configuration read failed: %v", err)
-				continue
-			}
-			config, _ := client.Config(ctx)
-			if activeTunnels != nil {
-				activeTunnels.Close()
-				activeTunnels = nil
-			}
-				activeEndpoints = nil
-			var endpoints []tunnel.Endpoint
-			var tunnelErr error
-			activeTunnels, endpoints, tunnelErr = tunnel.StartClient(ctx, config.Applications, func(ticketContext context.Context, applicationID int) (tunnel.ClientTicket, error) { issued, issueErr := client.TunnelTicket(ticketContext, applicationID); return tunnel.ClientTicket{RelayURL: issued.RelayURL, Ticket: issued.Ticket}, issueErr })
-			if tunnelErr != nil || len(endpoints) == 0 { sessionActive=false; _=client.Logout(context.Background()); if activeTunnels!=nil{activeTunnels.Close();activeTunnels=nil}; activeEndpoints=nil; states<-tray.State{Mode:tray.Disconnected,Message:"Não foi possível criar os túneis ZTNA autorizados.",LoginAvailable:true}; continue }
-			activeEndpoints = endpoints
-			for _, endpoint := range endpoints { log.Printf("ZTNA local tunnel %s (%s) available at %s", endpoint.Name, endpoint.Protocol, endpoint.Address) }
-			record("info", "agent.authenticated", "Sessão ZTNA autenticada; configuração e permissões obtidas do Portal")
-			refreshStatus()
-			go showConnectionDashboard(activeGatewayName, activeEndpoints)
+			handleOpen()
+		case <-openExisting:
+			handleOpen()
 		case <-changePassword:
 			if !sessionActive {
 				continue
@@ -285,6 +306,18 @@ func authenticateUser(ctx context.Context, client *controlplane.UserClient, idSy
 	record("info", "agent.mfa_verified", "MFA ZTNA validado")
 	log.Printf("ZTNA user authenticated; session expires at %s", session.ExpiresAt)
 	return nil
+}
+
+func userFacingLoginError(err error) string {
+	message := strings.ToLower(err.Error())
+	switch {
+	case strings.Contains(message, "mfa") && strings.Contains(message, "não exigiu"):
+		return "Este utilizador ainda não tem MFA ativo no Portal. Por segurança, o acesso ZTNA exige MFA. Peça ao administrador para configurar MFA antes de voltar a tentar."
+	case strings.Contains(message, "401"), strings.Contains(message, "403"), strings.Contains(message, "password"), strings.Contains(message, "credenciais"):
+		return "O utilizador ou a password não foram aceites. Confirme os dados e tente novamente."
+	default:
+		return "Não foi possível validar a sessão ZTNA. Verifique a ligação à Internet e tente novamente.\n\nDetalhe: " + err.Error()
+	}
 }
 
 func applyConfiguration(ctx context.Context, client *controlplane.UserClient, updateStarted *bool) error {

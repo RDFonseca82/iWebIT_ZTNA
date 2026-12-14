@@ -39,6 +39,34 @@ func configuredIdSync() string {
 	return ""
 }
 
+func configuredUsername() string {
+	if value := strings.TrimSpace(os.Getenv("IWEBIT_ZTNA_USERNAME")); value != "" {
+		return value
+	}
+	key, err := registry.OpenKey(registry.CURRENT_USER, `SOFTWARE\iWebIT\ZTNA`, registry.QUERY_VALUE)
+	if err != nil {
+		return ""
+	}
+	defer key.Close()
+	value, _, err := key.GetStringValue("Username")
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(value)
+}
+
+func saveConfiguredUsername(username string) {
+	username = strings.TrimSpace(username)
+	if username == "" {
+		return
+	}
+	key, _, err := registry.CreateKey(registry.CURRENT_USER, `SOFTWARE\iWebIT\ZTNA`, registry.SET_VALUE)
+	if err == nil {
+		_ = key.SetStringValue("Username", username)
+		_ = key.Close()
+	}
+}
+
 // ensureConfiguredIdSync is a safety net for software deployment tools that
 // run the MSI silently without the required IDSYNC property.  Interactive MSI
 // installs ask first; this fallback makes an incomplete deployment recoverable
@@ -72,14 +100,14 @@ func ensureConfiguredIdSync() (string, error) {
 }
 
 func collectStartupCredentials(idSync string) (string, string, error) {
-	username := strings.TrimSpace(os.Getenv("IWEBIT_ZTNA_USERNAME"))
+	username := configuredUsername()
 	password := os.Getenv("IWEBIT_ZTNA_PASSWORD")
 	fields := make([]uiField, 0, 3)
 	if idSync == "" {
 		fields = append(fields, uiField{Name: "idsync", Label: "IdSync da empresa", Type: "text"})
 	}
 	if username == "" {
-		fields = append(fields, uiField{Name: "username", Label: "Utilizador ZTNA", Type: "text"})
+		fields = append(fields, uiField{Name: "username", Label: "Utilizador ZTNA", Type: "text", Value: username})
 	}
 	if password == "" {
 		fields = append(fields, uiField{Name: "password", Label: "Password ZTNA", Type: "password"})
@@ -107,6 +135,7 @@ func collectStartupCredentials(idSync string) (string, string, error) {
 	if username == "" || password == "" {
 		return "", "", fmt.Errorf("utilizador e password são obrigatórios")
 	}
+	saveConfiguredUsername(username)
 	return username, password, nil
 }
 
@@ -178,6 +207,20 @@ func browserForm(title, description string, fields []uiField) (map[string]string
 	return values, nil
 }
 
+func showNativeNotice(title, message string) {
+	showNativeMessage(title, message, "Information")
+}
+
+func showNativeError(title, message string) {
+	showNativeMessage(title, message, "Error")
+}
+
+func showNativeMessage(title, message, icon string) {
+	quote := func(value string) string { return strings.ReplaceAll(value, "'", "''") }
+	script := fmt.Sprintf("Add-Type -AssemblyName System.Windows.Forms\n[System.Windows.Forms.MessageBox]::Show('%s', '%s', [System.Windows.Forms.MessageBoxButtons]::OK, [System.Windows.Forms.MessageBoxIcon]::%s) | Out-Null\n", quote(message), quote(title), icon)
+	_ = exec.Command("powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-STA", "-WindowStyle", "Hidden", "-Command", script).Run()
+}
+
 func nativeWindowsFormScript(title, description string, fields []uiField) string {
 	quote := func(value string) string { return strings.ReplaceAll(value, "'", "''") }
 	var script strings.Builder
@@ -189,6 +232,9 @@ func nativeWindowsFormScript(title, description string, fields []uiField) string
 		y := 108 + index*58
 		fmt.Fprintf(&script, "$label%d = New-Object System.Windows.Forms.Label\n$label%d.Text = '%s'\n$label%d.ForeColor = [System.Drawing.Color]::FromArgb(218, 228, 242)\n$label%d.Location = New-Object System.Drawing.Point(24, %d)\n$label%d.AutoSize = $true\n$form.Controls.Add($label%d)\n", index, index, quote(field.Label), index, index, y, index, index)
 		fmt.Fprintf(&script, "$input%d = New-Object System.Windows.Forms.TextBox\n$input%d.Location = New-Object System.Drawing.Point(24, %d)\n$input%d.Size = New-Object System.Drawing.Size(452, 26)\n$input%d.BackColor = [System.Drawing.Color]::FromArgb(15, 23, 42)\n$input%d.ForeColor = [System.Drawing.Color]::White\n$input%d.BorderStyle = 'FixedSingle'\n$input%d.Font = New-Object System.Drawing.Font('Segoe UI', 10)\n", index, index, y+20, index, index, index, index, index)
+		if field.Value != "" {
+			fmt.Fprintf(&script, "$input%d.Text = '%s'\n", index, quote(field.Value))
+		}
 		if field.Type == "password" {
 			fmt.Fprintf(&script, "$input%d.UseSystemPasswordChar = $true\n", index)
 		}

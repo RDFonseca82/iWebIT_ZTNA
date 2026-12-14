@@ -64,6 +64,13 @@
           Description="Iniciar o agente iWebIT ZTNA com o Windows"
           Target="[!AgentExecutableFile]"
           WorkingDirectory="ZTNAFOLDER" />
+      <Shortcut
+          Id="DesktopShortcut"
+          Directory="DesktopFolder"
+          Name="iWebIT ZTNA"
+          Description="Abrir o agente iWebIT ZTNA"
+          Target="[!AgentExecutableFile]"
+          WorkingDirectory="ZTNAFOLDER" />
       <RemoveFolder Id="RemoveApplicationProgramsFolder" Directory="APPLICATIONPROGRAMSFOLDER" On="uninstall" />
       <RegistryValue Root="HKLM" Key="Software\iWebIT\ZTNA" Name="StartMenuShortcut" Type="integer" Value="1" KeyPath="yes" />
     </Component>
