@@ -24,6 +24,8 @@
       <Directory Id="APPLICATIONPROGRAMSFOLDER" Name="iWebIT ZTNA" />
     </StandardDirectory>
 
+    <StandardDirectory Id="CommonDesktopFolder" />
+
     <Feature Id="MainFeature" Title="iWebIT ZTNA Agent" Level="1">
       <ComponentGroupRef Id="AgentFiles" />
       <ComponentRef Id="AgentSettings" />
