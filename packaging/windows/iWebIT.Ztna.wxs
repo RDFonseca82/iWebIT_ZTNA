@@ -12,6 +12,8 @@
     <SummaryInformation Description="iWebIT ZTNA Windows Agent" />
     <MajorUpgrade DowngradeErrorMessage="Já está instalada uma versão mais recente do iWebIT ZTNA Agent." />
     <MediaTemplate EmbedCab="yes" />
+    <Icon Id="ZtnaApplicationIcon" SourceFile="..\..\internal\tray\assets\iwebit-ztna.ico" />
+    <Property Id="ARPPRODUCTICON" Value="ZtnaApplicationIcon" />
 
     <Property Id="IDSYNC" Secure="yes" />
     <Property Id="WIXUI_INSTALLDIR" Value="ZTNAFOLDER" />
@@ -47,6 +49,9 @@
         <RegistryValue Name="InstallFolder" Type="string" Value="[ZTNAFOLDER]" KeyPath="yes" />
         <RegistryValue Name="IdSync" Type="string" Value="[IDSYNC]" />
       </RegistryKey>
+      <RegistryKey Root="HKLM" Key="Software\Microsoft\Windows\CurrentVersion\Run">
+        <RegistryValue Name="iWebIT ZTNA Agent" Type="string" Value="&quot;[!AgentExecutableFile]&quot;" />
+      </RegistryKey>
     </Component>
 
     <Component Id="AgentShortcuts" Directory="ZTNAFOLDER" Guid="*">
@@ -55,6 +60,7 @@
           Directory="APPLICATIONPROGRAMSFOLDER"
           Name="iWebIT ZTNA Agent"
           Description="Abrir o agente iWebIT ZTNA"
+          Icon="ZtnaApplicationIcon"
           Target="[!AgentExecutableFile]"
           WorkingDirectory="ZTNAFOLDER" />
       <Shortcut
@@ -62,6 +68,15 @@
           Directory="StartupFolder"
           Name="iWebIT ZTNA Agent"
           Description="Iniciar o agente iWebIT ZTNA com o Windows"
+          Icon="ZtnaApplicationIcon"
+          Target="[!AgentExecutableFile]"
+          WorkingDirectory="ZTNAFOLDER" />
+      <Shortcut
+          Id="DesktopShortcut"
+          Directory="CommonDesktopFolder"
+          Name="iWebIT ZTNA"
+          Description="Abrir o agente iWebIT ZTNA"
+          Icon="ZtnaApplicationIcon"
           Target="[!AgentExecutableFile]"
           WorkingDirectory="ZTNAFOLDER" />
       <RemoveFolder Id="RemoveApplicationProgramsFolder" Directory="APPLICATIONPROGRAMSFOLDER" On="uninstall" />

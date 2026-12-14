@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"os"
 	"strings"
+
+	"github.com/RDFonseca82/iWebIT_ZTNA/internal/tunnel"
 )
 
 func configuredIdSync() string {
@@ -23,6 +25,8 @@ func ensureConfiguredIdSync() (string, error) {
 	}
 	return idSync, nil
 }
+
+func showConnectionDashboard(string, []tunnel.Endpoint) {}
 
 func collectStartupCredentials(idSync string) (string, string, error) {
 	username := strings.TrimSpace(os.Getenv("IWEBIT_ZTNA_USERNAME"))

@@ -39,22 +39,52 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	// Start the interactive shell before enrollment.  A network/API issue must
+	// never make the process disappear without a tray icon or status message.
+	states := make(chan tray.State, 8)
+	openLogin := make(chan struct{}, 1)
+	changePassword := make(chan struct{}, 1)
+	quitAgent := make(chan struct{}, 1)
+	go tray.Run(states, openLogin, changePassword, quitAgent)
+	states <- tray.State{Mode: tray.Pending, Message: "A preparar o registo ZTNA…"}
+
 	idSync, err := ensureConfiguredIdSync()
 	if err != nil {
-		log.Fatalf("a configuração inicial do IdSync não foi concluída: %v", err)
+		message := "O IdSync não foi configurado. Abra novamente o agente para concluir a configuração."
+		log.Printf("ZTNA IdSync setup failed: %v", err)
+		states <- tray.State{Mode: tray.Disconnected, Message: message}
+		select {
+		case <-quitAgent:
+			return
+		case <-ctx.Done():
+			return
+		}
 	}
 	agentKey, agentSecret := bootstrap.AgentIdentity()
 	if agentKey == "" || agentSecret == "" {
 		hostname, _ := os.Hostname()
-		identity, err := controlplane.EnrollWindowsAgent(ctx, baseURL, idSync, hostname, os.Getenv("USERNAME"), version)
-		if err != nil {
-			log.Fatal(err)
+		for {
+			identity, enrollmentErr := controlplane.EnrollWindowsAgent(ctx, baseURL, idSync, hostname, os.Getenv("USERNAME"), version)
+			if enrollmentErr == nil {
+				if err := bootstrap.SaveAgentIdentity(identity.AgentKey, identity.AgentSecret); err != nil {
+					log.Printf("warning: could not persist Windows agent identity: %v", err)
+				}
+				agentKey, agentSecret = identity.AgentKey, identity.AgentSecret
+				log.Printf("Agente Windows registado (estado: %s). Aguarda associação a uma gateway no Portal.", identity.Status)
+				break
+			}
+
+			message := "Não foi possível registar o agente no Portal. Será tentado novamente em um minuto."
+			log.Printf("ZTNA Windows enrollment failed: %v", enrollmentErr)
+			states <- tray.State{Mode: tray.Disconnected, Message: message}
+			select {
+			case <-quitAgent:
+				return
+			case <-ctx.Done():
+				return
+			case <-time.After(time.Minute):
+			}
 		}
-		if err := bootstrap.SaveAgentIdentity(identity.AgentKey, identity.AgentSecret); err != nil {
-			log.Printf("warning: could not persist Windows agent identity: %v", err)
-		}
-		agentKey, agentSecret = identity.AgentKey, identity.AgentSecret
-		log.Printf("Agente Windows registado (estado: %s). Aguarda associação a uma gateway no Portal.", identity.Status)
 	}
 
 	client, err := controlplane.NewUserClient(baseURL, agentKey, agentSecret)
@@ -71,17 +101,14 @@ func main() {
 	}
 	record("info", "agent.started", "Agente ZTNA iniciado")
 
-	states := make(chan tray.State, 8)
-	openLogin := make(chan struct{}, 1)
-	changePassword := make(chan struct{}, 1)
-	quitAgent := make(chan struct{}, 1)
-	go tray.Run(states, openLogin, changePassword, quitAgent)
 	// One lightweight poll per minute keeps the pending screen responsive while
 	// avoiding needless API load across large deployments.
 	ticker := time.NewTicker(60 * time.Second)
 	defer ticker.Stop()
 	updateStarted := false
 	var activeTunnels *tunnel.ClientManager
+	var activeEndpoints []tunnel.Endpoint
+	var activeGatewayName string
 	lastLogFlush := time.Now()
 	loginAvailable := false
 	sessionActive := false
@@ -103,6 +130,9 @@ func main() {
 		}
 
 		state := tray.State{Mode: tray.Pending, Message: status.Message, LoginAvailable: status.LoginAvailable}
+		if status.GatewayName != "" {
+			activeGatewayName = status.GatewayName
+		}
 		if !status.LoginAvailable && sessionActive {
 			_ = client.Logout(context.Background())
 			sessionActive = false
@@ -110,6 +140,7 @@ func main() {
 				activeTunnels.Close()
 				activeTunnels = nil
 			}
+			activeEndpoints = nil
 			record("warning", "agent.session_revoked", "Sessão ZTNA terminada porque a gateway ou o agente deixou de estar ativo")
 		}
 		switch status.Status {
@@ -128,6 +159,7 @@ func main() {
 		if !sessionActive && activeTunnels != nil {
 			activeTunnels.Close()
 			activeTunnels = nil
+			activeEndpoints = nil
 		}
 		states <- state
 		lastState = state
@@ -147,6 +179,10 @@ func main() {
 
 		select {
 		case <-openLogin:
+			if sessionActive && len(activeEndpoints) > 0 {
+				go showConnectionDashboard(activeGatewayName, activeEndpoints)
+				continue
+			}
 			if !loginAvailable {
 				states <- tray.State{Mode: tray.Pending, Message: "O agente não está ativo ou não tem gateway definida. Contacte o administrador."}
 				continue
@@ -170,13 +206,16 @@ func main() {
 				activeTunnels.Close()
 				activeTunnels = nil
 			}
+				activeEndpoints = nil
 			var endpoints []tunnel.Endpoint
 			var tunnelErr error
 			activeTunnels, endpoints, tunnelErr = tunnel.StartClient(ctx, config.Applications, func(ticketContext context.Context, applicationID int) (tunnel.ClientTicket, error) { issued, issueErr := client.TunnelTicket(ticketContext, applicationID); return tunnel.ClientTicket{RelayURL: issued.RelayURL, Ticket: issued.Ticket}, issueErr })
-			if tunnelErr != nil || len(endpoints) == 0 { sessionActive=false; _=client.Logout(context.Background()); if activeTunnels!=nil{activeTunnels.Close();activeTunnels=nil}; states<-tray.State{Mode:tray.Disconnected,Message:"Não foi possível criar os túneis ZTNA autorizados.",LoginAvailable:true}; continue }
+			if tunnelErr != nil || len(endpoints) == 0 { sessionActive=false; _=client.Logout(context.Background()); if activeTunnels!=nil{activeTunnels.Close();activeTunnels=nil}; activeEndpoints=nil; states<-tray.State{Mode:tray.Disconnected,Message:"Não foi possível criar os túneis ZTNA autorizados.",LoginAvailable:true}; continue }
+			activeEndpoints = endpoints
 			for _, endpoint := range endpoints { log.Printf("ZTNA local tunnel %s (%s) available at %s", endpoint.Name, endpoint.Protocol, endpoint.Address) }
 			record("info", "agent.authenticated", "Sessão ZTNA autenticada; configuração e permissões obtidas do Portal")
 			refreshStatus()
+			go showConnectionDashboard(activeGatewayName, activeEndpoints)
 		case <-changePassword:
 			if !sessionActive {
 				continue
