@@ -24,8 +24,6 @@
       <Directory Id="APPLICATIONPROGRAMSFOLDER" Name="iWebIT ZTNA" />
     </StandardDirectory>
 
-    <StandardDirectory Id="CommonDesktopFolder" />
-
     <Feature Id="MainFeature" Title="iWebIT ZTNA Agent" Level="1">
       <ComponentGroupRef Id="AgentFiles" />
       <ComponentRef Id="AgentSettings" />
@@ -49,9 +47,6 @@
         <RegistryValue Name="InstallFolder" Type="string" Value="[ZTNAFOLDER]" KeyPath="yes" />
         <RegistryValue Name="IdSync" Type="string" Value="[IDSYNC]" />
       </RegistryKey>
-      <RegistryKey Root="HKLM" Key="Software\Microsoft\Windows\CurrentVersion\Run">
-        <RegistryValue Name="iWebIT ZTNA Agent" Type="string" Value="&quot;[!AgentExecutableFile]&quot;" />
-      </RegistryKey>
     </Component>
 
     <Component Id="AgentShortcuts" Directory="ZTNAFOLDER" Guid="*">
@@ -67,13 +62,6 @@
           Directory="StartupFolder"
           Name="iWebIT ZTNA Agent"
           Description="Iniciar o agente iWebIT ZTNA com o Windows"
-          Target="[!AgentExecutableFile]"
-          WorkingDirectory="ZTNAFOLDER" />
-      <Shortcut
-          Id="DesktopShortcut"
-          Directory="CommonDesktopFolder"
-          Name="iWebIT ZTNA"
-          Description="Abrir o agente iWebIT ZTNA"
           Target="[!AgentExecutableFile]"
           WorkingDirectory="ZTNAFOLDER" />
       <RemoveFolder Id="RemoveApplicationProgramsFolder" Directory="APPLICATIONPROGRAMSFOLDER" On="uninstall" />
