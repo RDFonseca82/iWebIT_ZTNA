@@ -39,12 +39,12 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	idSync, err := ensureConfiguredIdSync()
+	if err != nil {
+		log.Fatalf("a configuração inicial do IdSync não foi concluída: %v", err)
+	}
 	agentKey, agentSecret := bootstrap.AgentIdentity()
-	idSync := configuredIdSync()
 	if agentKey == "" || agentSecret == "" {
-		if idSync == "" {
-			log.Fatal("IWEBIT_ZTNA_ID_SYNC is required for first registration")
-		}
 		hostname, _ := os.Hostname()
 		identity, err := controlplane.EnrollWindowsAgent(ctx, baseURL, idSync, hostname, os.Getenv("USERNAME"), version)
 		if err != nil {

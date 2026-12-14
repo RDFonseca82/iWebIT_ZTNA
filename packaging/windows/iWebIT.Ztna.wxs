@@ -14,6 +14,7 @@
     <MediaTemplate EmbedCab="yes" />
 
     <Property Id="IDSYNC" Secure="yes" />
+    <Property Id="WIXUI_INSTALLDIR" Value="ZTNAFOLDER" />
 
     <StandardDirectory Id="ProgramFiles64Folder">
       <Directory Id="ZTNAFOLDER" Name="iWebIT ZTNA" />
@@ -85,7 +86,10 @@
       <DialogRef Id="VerifyReadyDlg" />
       <DialogRef Id="ProgressDlg" />
       <DialogRef Id="ExitDialog" />
-      <Publish Dialog="WelcomeDlg" Control="Next" Event="NewDialog" Value="ZtnaIdentityDlg" Condition="1" />
+      <!-- WixUI_InstallDir supplies the actual MSI UI sequence.  The custom
+           IdSync dialog is deliberately ordered after the stock Welcome
+           navigation so it is always displayed before any files are copied. -->
+      <Publish Dialog="WelcomeDlg" Control="Next" Event="NewDialog" Value="ZtnaIdentityDlg" Order="2" Condition="1" />
       <Publish Dialog="ZtnaIdentityDlg" Control="Back" Event="NewDialog" Value="WelcomeDlg" Condition="1" />
       <Publish Dialog="ZtnaIdentityDlg" Control="Next" Event="NewDialog" Value="VerifyReadyDlg" Condition="IDSYNC" />
       <Publish Dialog="ZtnaIdentityDlg" Control="Next" Event="SpawnDialog" Value="ErrorDlg" Condition="NOT IDSYNC" />
@@ -93,6 +97,6 @@
       <Publish Dialog="ExitDialog" Control="Finish" Event="DoAction" Value="LaunchAgentAfterInstall" Order="1" Condition="NOT Installed" />
       <Publish Dialog="ExitDialog" Control="Finish" Event="EndDialog" Value="Return" Order="999" Condition="1" />
     </UI>
-    <UIRef Id="WixUI_Common" />
+    <UIRef Id="WixUI_InstallDir" />
   </Fragment>
 </Wix>

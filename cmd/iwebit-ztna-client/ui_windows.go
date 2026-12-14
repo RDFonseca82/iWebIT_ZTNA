@@ -26,16 +26,50 @@ func configuredIdSync() string {
 	if value := strings.TrimSpace(os.Getenv("IWEBIT_ZTNA_ID_SYNC")); value != "" {
 		return value
 	}
-	key, err := registry.OpenKey(registry.LOCAL_MACHINE, `SOFTWARE\iWebIT\ZTNA`, registry.QUERY_VALUE)
+	for _, root := range []registry.Key{registry.CURRENT_USER, registry.LOCAL_MACHINE} {
+		key, err := registry.OpenKey(root, `SOFTWARE\iWebIT\ZTNA`, registry.QUERY_VALUE)
+		if err != nil {
+			continue
+		}
+		value, _, valueErr := key.GetStringValue("IdSync")
+		_ = key.Close()
+		if valueErr == nil && strings.TrimSpace(value) != "" {
+			return strings.TrimSpace(value)
+		}
+	}
+	return ""
+}
+
+// ensureConfiguredIdSync is a safety net for software deployment tools that
+// run the MSI silently without the required IDSYNC property.  Interactive MSI
+// installs ask first; this fallback makes an incomplete deployment recoverable
+// instead of exiting before the tray icon is created.
+func ensureConfiguredIdSync() (string, error) {
+	if idSync := configuredIdSync(); idSync != "" {
+		return idSync, nil
+	}
+	values, err := browserForm(
+		"Configuração inicial iWebIT ZTNA",
+		"Introduza o IdSync da empresa para registar este computador no Portal. O agente ficará pendente até ser associado a uma gateway pelo administrador.",
+		[]uiField{{Name: "idsync", Label: "IdSync da empresa", Type: "text"}},
+	)
 	if err != nil {
-		return ""
+		return "", err
+	}
+	idSync := strings.TrimSpace(values["idsync"])
+	if idSync == "" {
+		return "", fmt.Errorf("o IdSync é obrigatório")
+	}
+	key, _, err := registry.CreateKey(registry.CURRENT_USER, `SOFTWARE\iWebIT\ZTNA`, registry.SET_VALUE)
+	if err != nil {
+		return "", fmt.Errorf("não foi possível guardar o IdSync para este utilizador: %w", err)
 	}
 	defer key.Close()
-	value, _, err := key.GetStringValue("IdSync")
-	if err != nil {
-		return ""
+	if err := key.SetStringValue("IdSync", idSync); err != nil {
+		return "", fmt.Errorf("não foi possível guardar o IdSync para este utilizador: %w", err)
 	}
-	return strings.TrimSpace(value)
+	_ = os.Setenv("IWEBIT_ZTNA_ID_SYNC", idSync)
+	return idSync, nil
 }
 
 func collectStartupCredentials(idSync string) (string, string, error) {
