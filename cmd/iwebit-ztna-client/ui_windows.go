@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/RDFonseca82/iWebIT_ZTNA/internal/bootstrap"
 	"github.com/RDFonseca82/iWebIT_ZTNA/internal/controlplane"
@@ -416,6 +417,13 @@ func showWebMessage(title, message, icon string) {
 // opened only after StartClient has tested the route through relay, gateway and
 // private target. TCP port 3389 is opened directly in the RDP client.
 func showConnectionDashboard(gatewayName string, endpoints []tunnel.Endpoint) {
+	// Dashboard failures must never terminate an authenticated agent.
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			log.Printf("WebView2 dashboard failed; using native UI fallback: %v", recovered)
+			legacyConnectionDashboard(gatewayName, endpoints)
+		}
+	}()
 	window := newWebWindow("iWebIT ZTNA — Sessão segura", 980, 690)
 	if window == nil {
 		legacyConnectionDashboard(gatewayName, endpoints)
@@ -444,8 +452,22 @@ func showConnectionDashboard(gatewayName string, endpoints []tunnel.Endpoint) {
 	})
 	_ = window.Bind("closeWindow", func() error { go func() { window.Dispatch(func() { window.Terminate() }) }(); return nil })
 	endpointJSON, _ := json.Marshal(endpoints)
-	window.SetHtml(webDashboardHTML(gatewayName, string(endpointJSON)))
+	dashboardHTML := webDashboardHTML(gatewayName, string(endpointJSON))
+	// Paint a lightweight document first; this avoids a blank WebView2 surface
+	// on runtimes that are still initialising after the MFA window closes.
+	window.SetHtml(webPage("iWebIT ZTNA", `<main class="dialog"><div class="brand"><span class="mark">i</span><span>iWebIT <b>ZTNA</b></span></div><h1>A preparar as aplicações…</h1><p>A sessão foi validada. A carregar os túneis disponíveis.</p></main>`))
+	renderDone := make(chan struct{})
+	go func() {
+		timer := time.NewTimer(120 * time.Millisecond)
+		defer timer.Stop()
+		select {
+		case <-timer.C:
+			window.Dispatch(func() { window.SetHtml(dashboardHTML) })
+		case <-renderDone:
+		}
+	}()
 	window.Run()
+	close(renderDone)
 }
 
 func webDashboardHTML(gatewayName, endpointJSON string) string {
