@@ -27,6 +27,13 @@ import (
 var version = "dev"
 
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "--cleanup" {
+		if err := bootstrap.ClearLocalState(); err != nil {
+			log.Printf("cleanup of local ZTNA data failed: %v", err)
+		}
+		return
+	}
+
 	primary, release, openExisting, instanceErr := acquireSingleInstance()
 	if instanceErr != nil {
 		log.Fatalf("could not initialise the ZTNA single-instance guard: %v", instanceErr)
