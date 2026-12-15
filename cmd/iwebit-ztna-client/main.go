@@ -412,27 +412,7 @@ func main() {
 }
 
 func authenticateUser(ctx context.Context, client *controlplane.UserClient, idSync string, record func(string, string, string)) error {
-	username, password, err := collectStartupCredentials(idSync)
-	if err != nil {
-		return err
-	}
-	login, err := client.Login(ctx, username, password)
-	if err != nil {
-		return err
-	}
-	if !login.MFARequired {
-		return errors.New("o Portal não exigiu MFA; o acesso por password isolada foi recusado")
-	}
-	if login.Method == "sms" {
-		if err := client.RequestSMS(ctx, login.ChallengeToken); err != nil {
-			return err
-		}
-	}
-	code, err := collectMFACode(login.Method)
-	if err != nil {
-		return err
-	}
-	session, err := client.VerifyMFA(ctx, login.ChallengeToken, strings.TrimSpace(code))
+	session, err := runAuthConsole(ctx, client, idSync)
 	if err != nil {
 		return err
 	}
