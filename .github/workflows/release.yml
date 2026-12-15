@@ -48,7 +48,7 @@ jobs:
           VERSION: ${{ inputs.version || github.ref_name }}
         run: |
           set -euo pipefail
-          GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=${VERSION}" -o "dist/iwebit-ztna-client.exe" ./cmd/iwebit-ztna-client
+          GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "-H=windowsgui -s -w -X main.version=${VERSION}" -o "dist/iwebit-ztna-client.exe" ./cmd/iwebit-ztna-client
           7z a "dist/iwebit-ztna_windows_amd64.zip" "dist/iwebit-ztna-client.exe"
       - uses: actions/upload-artifact@v4
         with:
@@ -85,7 +85,7 @@ jobs:
           $env:CGO_ENABLED = "0"
           $productVersion = $env:VERSION.TrimStart("v")
           New-Item -ItemType Directory -Force -Path dist | Out-Null
-          go build -trimpath -ldflags "-s -w -X main.version=$env:VERSION" -o dist/iwebit-ztna-client.exe ./cmd/iwebit-ztna-client
+          go build -trimpath -ldflags "-H=windowsgui -s -w -X main.version=$env:VERSION" -o dist/iwebit-ztna-client.exe ./cmd/iwebit-ztna-client
           dotnet tool install --global wix --version 4.0.6
           wix extension add -g WixToolset.UI.wixext/4.0.6
           $msiName = "iwebit-ztna_windows_amd64_$($env:VERSION).msi"
