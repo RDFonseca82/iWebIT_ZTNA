@@ -50,12 +50,29 @@ type PortalConfig struct {
 }
 type RelayTicket struct { RelayURL string `json:"relay_url"`; Ticket string `json:"ticket"` }
 
+type GatewayTelemetry struct {
+	CPUPercent       *float64 `json:"cpu_percent,omitempty"`
+	MemoryUsedBytes  *int64   `json:"memory_used_bytes,omitempty"`
+	MemoryTotalBytes *int64   `json:"memory_total_bytes,omitempty"`
+	DiskUsedBytes    *int64   `json:"disk_used_bytes,omitempty"`
+	DiskTotalBytes   *int64   `json:"disk_total_bytes,omitempty"`
+	Load1            *float64 `json:"load_1,omitempty"`
+	Load5            *float64 `json:"load_5,omitempty"`
+	Load15           *float64 `json:"load_15,omitempty"`
+	UptimeSeconds    *int64   `json:"uptime_seconds,omitempty"`
+	ActiveTunnels    int      `json:"active_tunnels,omitempty"`
+	ActiveSessions   int      `json:"active_sessions,omitempty"`
+	BytesReceived    int64    `json:"bytes_received,omitempty"`
+	BytesSent        int64    `json:"bytes_sent,omitempty"`
+}
+
 type heartbeatRequest struct {
 	PublicPort     int    `json:"public_port,omitempty"`
 	AgentVersion   string `json:"agent_version"`
 	Transport      string `json:"transport"`
 	ConfigRevision int64  `json:"config_revision,omitempty"`
 	Error          string `json:"error,omitempty"`
+	GatewayTelemetry
 }
 
 type heartbeatResponse struct {
@@ -95,10 +112,10 @@ func (c *HMACClient) Config(ctx context.Context) (PortalConfig, error) {
 	return response.Config, nil
 }
 
-func (c *HMACClient) Heartbeat(ctx context.Context, version, transport string, port int, revision int64, errorText string) (int64, error) {
+func (c *HMACClient) Heartbeat(ctx context.Context, version, transport string, port int, revision int64, errorText string, telemetry GatewayTelemetry) (int64, error) {
 	var response heartbeatResponse
 	if err := c.doJSON(ctx, http.MethodPost, "/api/v1/ztna/connectors/"+c.connectorKey+"/heartbeat", heartbeatRequest{
-		PublicPort: port, AgentVersion: version, Transport: transport, ConfigRevision: revision, Error: errorText,
+		PublicPort: port, AgentVersion: version, Transport: transport, ConfigRevision: revision, Error: errorText, GatewayTelemetry: telemetry,
 	}, &response); err != nil {
 		return 0, err
 	}
