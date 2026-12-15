@@ -399,6 +399,8 @@ func main() {
 	}
 }
 
+type dashboardSetup func(controlplane.UserSession) (string, []tunnel.Endpoint, error)
+
 func authenticateUser(ctx context.Context, client *controlplane.UserClient, idSync string, record func(string, string, string), setup dashboardSetup) error {
 	session, err := runAuthConsole(ctx, client, idSync, setup)
 	if err != nil {
