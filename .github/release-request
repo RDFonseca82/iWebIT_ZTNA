@@ -1,2 +1,2 @@
-version=v0.1.49
-Dashboard button renamed to Terminar sessão; logout closes tunnels and returns to login.
+version=v0.1.50
+Make Terminar sessão immediate and non-blocking; cleanup continues in background.
