@@ -490,10 +490,7 @@ func showWebMessage(title, message, icon string) {
 	}
 	defer window.Destroy()
 	_ = window.Bind("closeWindow", func() error {
-		complete(result{session: currentSession, err: func() error {
-			if strings.TrimSpace(currentSession.Token) == "" { return errors.New("a janela ZTNA foi fechada") }
-			return nil
-		}()})
+		go func() { window.Dispatch(func() { window.Terminate() }) }()
 		return nil
 	})
 	severity := "notice"
