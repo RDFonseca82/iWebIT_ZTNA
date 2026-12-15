@@ -36,7 +36,7 @@ func showNativeNotice(string, string) {}
 
 func showNativeError(string, string) {}
 
-func runAuthConsole(ctx context.Context, client *controlplane.UserClient, idSync string) (controlplane.UserSession, error) {
+func runAuthConsole(ctx context.Context, client *controlplane.UserClient, idSync string, _ dashboardSetup) (controlplane.UserSession, error) {
 	var empty controlplane.UserSession
 	username, password, err := collectStartupCredentials(idSync)
 	if err != nil { return empty, err }
