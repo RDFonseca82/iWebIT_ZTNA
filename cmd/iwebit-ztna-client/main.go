@@ -68,8 +68,9 @@ func main() {
 	states := make(chan tray.State, 8)
 	openLogin := make(chan struct{}, 1)
 	changePassword := make(chan struct{}, 1)
+	reconfigureCompany := make(chan struct{}, 1)
 	quitAgent := make(chan struct{}, 1)
-	go tray.Run(states, openLogin, changePassword, quitAgent)
+	go tray.Run(states, openLogin, changePassword, reconfigureCompany, quitAgent)
 	states <- tray.State{Mode: tray.Pending, Message: "A preparar o registo ZTNA…"}
 
 	idSync, err := ensureConfiguredIdSync()
@@ -301,6 +302,46 @@ func main() {
 			handleOpen()
 		case <-openExisting:
 			handleOpen()
+		case <-reconfigureCompany:
+			if activeTunnels != nil {
+				activeTunnels.Close()
+				activeTunnels = nil
+			}
+			activeEndpoints = nil
+			sessionActive = false
+			_ = client.Logout(context.Background())
+			if err := prepareCompanyReconfiguration(); err != nil {
+				log.Printf("company reconfiguration preparation failed: %v", err)
+				states <- tray.State{Mode: tray.Disconnected, Message: "Não foi possível limpar a configuração da empresa.", LoginAvailable: false}
+				continue
+			}
+			idSync, err = ensureConfiguredIdSync()
+			if err != nil {
+				log.Printf("company reconfiguration IdSync collection failed: %v", err)
+				states <- tray.State{Mode: tray.Disconnected, Message: "O novo IdSync não foi configurado.", LoginAvailable: false}
+				continue
+			}
+			hostname, _ := os.Hostname()
+			identity, enrollmentErr := controlplane.EnrollWindowsAgent(ctx, baseURL, idSync, hostname, os.Getenv("USERNAME"), version)
+			if enrollmentErr != nil {
+				log.Printf("company reconfiguration enrollment failed: %v", enrollmentErr)
+				states <- tray.State{Mode: tray.Disconnected, Message: "Não foi possível registar o agente na nova empresa.", LoginAvailable: false}
+				continue
+			}
+			if err := bootstrap.SaveAgentIdentity(identity.AgentKey, identity.AgentSecret); err != nil {
+				log.Printf("warning: could not persist reconfigured Windows agent identity: %v", err)
+			}
+			agentKey, agentSecret = identity.AgentKey, identity.AgentSecret
+			client, err = controlplane.NewUserClient(baseURL, agentKey, agentSecret)
+			if err != nil {
+				log.Printf("company reconfiguration client failed: %v", err)
+				states <- tray.State{Mode: tray.Disconnected, Message: "O agente foi registado, mas não foi possível iniciar a ligação.", LoginAvailable: false}
+				continue
+			}
+			record("info", "agent.company_reconfigured", "Agente ZTNA registado numa nova empresa por ação do utilizador")
+			states <- tray.State{Mode: tray.Pending, Message: "Agente registado. Aguarda associação a uma gateway.", LoginAvailable: false}
+			log.Printf("ZTNA agent reconfigured for a new company; status=%s", identity.Status)
+			refreshStatus()
 		case <-changePassword:
 			if !sessionActive {
 				continue
