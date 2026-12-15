@@ -28,7 +28,7 @@ func ensureConfiguredIdSync() (string, error) {
 	return idSync, nil
 }
 
-func showConnectionDashboard(string, []tunnel.Endpoint) {}
+func showConnectionDashboard(string, []tunnel.Endpoint, sessionTermination) {}
 
 // The desktop client is Windows-only.  Keep the shared control flow buildable
 // for Linux tooling without attempting to render a local graphical dialog.
