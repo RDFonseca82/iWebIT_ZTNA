@@ -1,2 +1,2 @@
-version=v0.1.48
-Non-blocking WebView2 close; keep tray session and expire after five minutes of no window use and no tunnel traffic.
+version=v0.1.49
+Dashboard button renamed to Terminar sessão; logout closes tunnels and returns to login.
