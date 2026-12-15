@@ -290,15 +290,17 @@ func runAuthConsole(ctx context.Context, client *controlplane.UserClient, idSync
 		return nil
 	}); err != nil { return empty, err }
 	if err := window.Bind("terminateSession", func() (bool, error) {
+		// Return to the login document immediately. Network logout and local
+		// tunnel cleanup must never run on the WebView2 callback path.
+		currentSession = controlplane.UserSession{}
+		currentEndpoints = nil
+		dashboardGateway = ""
+		setPage("login", "Sessão terminada. A preparar uma nova sessão segura…")
 		go func() {
 			_ = client.Logout(context.Background())
-			currentSession = controlplane.UserSession{}
-			currentEndpoints = nil
-			dashboardGateway = ""
 			if terminate != nil {
 				terminate()
 			}
-			setPage("login", "Sessão terminada. Introduza novamente as credenciais para iniciar uma nova sessão.")
 		}()
 		return true, nil
 	}); err != nil { return empty, err }
@@ -587,12 +589,12 @@ func showConnectionDashboardWindow(gatewayName string, endpoints []tunnel.Endpoi
 	})
 	_ = window.Bind("closeWindow", func() error { go func() { window.Dispatch(func() { window.Terminate() }) }(); return nil })
 	_ = window.Bind("terminateSession", func() (bool, error) {
-		go func() {
-			if terminate != nil {
-				terminate()
-			}
-			window.Dispatch(func() { window.Terminate() })
-		}()
+		// Do not wait for Portal/logout state propagation before closing this
+		// secondary dashboard window.
+		if terminate != nil {
+			go terminate()
+		}
+		go func() { window.Dispatch(func() { window.Terminate() }) }()
 		return true, nil
 	})
 	endpointJSON, _ := json.Marshal(endpoints)
