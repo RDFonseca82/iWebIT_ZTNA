@@ -191,7 +191,7 @@ func main() {
 
 	handleOpen := func() {
 		if sessionActive && len(activeEndpoints) > 0 {
-			go showConnectionDashboard(activeGatewayName, activeEndpoints)
+			showConnectionDashboard(activeGatewayName, activeEndpoints)
 			return
 		}
 		if !loginAvailable {
