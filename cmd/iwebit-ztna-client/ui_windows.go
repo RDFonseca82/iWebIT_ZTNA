@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"syscall"
 	"sync"
@@ -425,6 +426,20 @@ func showWebMessage(title, message, icon string) {
 // opened only after StartClient has tested the route through relay, gateway and
 // private target. TCP port 3389 is opened directly in the RDP client.
 func showConnectionDashboard(gatewayName string, endpoints []tunnel.Endpoint) {
+	// go-webview2 owns COM and a Win32 message loop. Use a dedicated locked
+	// Windows thread for the dashboard so it is independent of the MFA window.
+	done := make(chan struct{})
+	go func() {
+		runtime.LockOSThread()
+		defer runtime.UnlockOSThread()
+		defer close(done)
+		showConnectionDashboardWindow(gatewayName, endpoints)
+	}()
+	<-done
+}
+
+func showConnectionDashboardWindow(gatewayName string, endpoints []tunnel.Endpoint) {
+	log.Printf("ZTNA dashboard: starting dedicated WebView2 thread")
 	// The MFA window is terminated before this function is called. A short gap
 	// lets WebView2 release its COM/message-loop resources before the dashboard
 	// window is created.
@@ -444,6 +459,7 @@ func showConnectionDashboard(gatewayName string, endpoints []tunnel.Endpoint) {
 	}()
 	window := newWebWindow("iWebIT ZTNA — Sessão segura", 980, 690)
 	if window == nil {
+		log.Printf("ZTNA dashboard: WebView2 unavailable; using native fallback")
 		legacyConnectionDashboard(gatewayName, endpoints)
 		return
 	}
@@ -473,6 +489,7 @@ func showConnectionDashboard(gatewayName string, endpoints []tunnel.Endpoint) {
 	dashboardHTML := webDashboardHTML(gatewayName, string(endpointJSON))
 	// Paint a lightweight document first; this avoids a blank WebView2 surface
 	// on runtimes that are still initialising after the MFA window closes.
+	log.Printf("ZTNA dashboard: painting loading page")
 	window.SetHtml(webPage("iWebIT ZTNA", `<main class="dialog"><div class="brand"><span class="mark">i</span><span>iWebIT <b>ZTNA</b></span></div><h1>A preparar as aplicações…</h1><p>A sessão foi validada. A carregar os túneis disponíveis.</p></main>`))
 	renderDone := make(chan struct{})
 	go func() {
@@ -484,7 +501,9 @@ func showConnectionDashboard(gatewayName string, endpoints []tunnel.Endpoint) {
 		case <-renderDone:
 		}
 	}()
+	log.Printf("ZTNA dashboard: entering WebView2 message loop")
 	window.Run()
+	log.Printf("ZTNA dashboard: WebView2 message loop ended")
 	close(renderDone)
 }
 
