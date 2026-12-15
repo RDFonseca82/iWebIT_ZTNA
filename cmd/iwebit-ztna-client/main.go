@@ -266,7 +266,7 @@ func main() {
 			record("info", "agent.authenticated", "Sessão ZTNA autenticada; configuração e permissões obtidas do Portal")
 			refreshStatus()
 			return activeGatewayName, endpoints, nil
-, func() {
+		}, func() {
 				sessionActive = false
 				lastWindowClosedAt = time.Time{}
 				if activeTunnels != nil {
@@ -276,7 +276,7 @@ func main() {
 				activeEndpoints = nil
 				states <- tray.State{Mode: tray.Inactive, Message: "Sessão terminada. Pode iniciar sessão novamente.", LoginAvailable: true}
 				record("info", "agent.session_terminated", "Sessão ZTNA terminada pelo utilizador")
-			}		}); err != nil {
+		}); err != nil {
 			if strings.Contains(err.Error(), "session_terminated_by_user") {
 				return
 			}
