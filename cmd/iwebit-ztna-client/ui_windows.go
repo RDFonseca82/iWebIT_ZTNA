@@ -231,8 +231,13 @@ func runAuthConsole(ctx context.Context, client *controlplane.UserClient, idSync
 	var completeOnce sync.Once
 	complete := func(value result) {
 		completeOnce.Do(func() {
-			completed <- value
-			go func() { window.Dispatch(func() { window.Terminate() }) }()
+			// Close the WebView2 message loop before returning the result. Sending
+			// the result first lets main() destroy this window while Dispatch is
+			// still queued, which can leave a white, unresponsive surface.
+			go func() {
+				window.Dispatch(func() { window.Terminate() })
+				completed <- value
+			}()
 		})
 	}
 	var challengeToken string
@@ -320,10 +325,12 @@ func browserForm(title, description string, fields []uiField) (map[string]string
 	var completeOnce sync.Once
 	complete := func(output result) {
 		completeOnce.Do(func() {
-			completed <- output
-			// Bind callbacks run on a WebView/COM thread. Terminate uses the
-			// Win32 message queue, so it must be dispatched to the UI thread.
-			go func() { window.Dispatch(func() { window.Terminate() }) }()
+			// Always terminate first, then release the result to the caller.
+			// This keeps the WebView2 COM/message-loop lifetime ordered.
+			go func() {
+				window.Dispatch(func() { window.Terminate() })
+				completed <- output
+			}()
 		})
 	}
 	if err := window.Bind("submitForm", func(values map[string]string) (bool, error) {
