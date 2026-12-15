@@ -162,19 +162,17 @@ func (a *Agent) Run(ctx context.Context) error {
 				ActiveTunnels: activeTunnels, ActiveSessions: activeSessions,
 				BytesReceived: bytesReceived, BytesSent: bytesSent,
 			}
-			// Linux host metrics are optional; the heartbeat remains valid if a
-			// particular /proc or filesystem metric is unavailable.
-			if metrics.CPUPercent != nil {
-				telemetry.CPUPercent = metrics.CPUPercent
-				telemetry.MemoryUsedBytes = metrics.MemoryUsedBytes
-				telemetry.MemoryTotalBytes = metrics.MemoryTotalBytes
-				telemetry.DiskUsedBytes = metrics.DiskUsedBytes
-				telemetry.DiskTotalBytes = metrics.DiskTotalBytes
-				telemetry.Load1 = metrics.Load1
-				telemetry.Load5 = metrics.Load5
-				telemetry.Load15 = metrics.Load15
-				telemetry.UptimeSeconds = metrics.UptimeSeconds
-			}
+			// Linux host metrics are optional; each field is independent so a
+			// first CPU sample does not hide memory, disk, load or uptime.
+			telemetry.CPUPercent = metrics.CPUPercent
+			telemetry.MemoryUsedBytes = metrics.MemoryUsedBytes
+			telemetry.MemoryTotalBytes = metrics.MemoryTotalBytes
+			telemetry.DiskUsedBytes = metrics.DiskUsedBytes
+			telemetry.DiskTotalBytes = metrics.DiskTotalBytes
+			telemetry.Load1 = metrics.Load1
+			telemetry.Load5 = metrics.Load5
+			telemetry.Load15 = metrics.Load15
+			telemetry.UptimeSeconds = metrics.UptimeSeconds
 			nextRevision, heartbeatErr := client.Heartbeat(ctx, a.config.Version, transport, 0, revision, "", telemetry)
 			if heartbeatErr != nil {
 				record("error", "gateway.heartbeat_failed", heartbeatErr.Error())
