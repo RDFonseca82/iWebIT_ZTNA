@@ -253,8 +253,13 @@ func runAuthConsole(ctx context.Context, client *controlplane.UserClient, idSync
 	var dashboardGateway string
 	complete := func(value result) {
 		completeOnce.Do(func() {
-			window.Terminate()
+			// Queue WM_QUIT after the WebView2 RPC callback returns. Calling
+			// Terminate inline can deadlock the COM/UI loop and leave the window
+			// in a permanent “Not Responding” state.
 			completed <- value
+			go func() {
+				window.Dispatch(func() { window.Terminate() })
+			}()
 		})
 	}
 	setPage := func(stage, message string) {
@@ -335,7 +340,10 @@ func runAuthConsole(ctx context.Context, client *controlplane.UserClient, idSync
 	select {
 	case value := <-completed:
 		return value.session, value.err
-	case <-time.After(2 * time.Second):
+	default:
+		if strings.TrimSpace(currentSession.Token) != "" {
+			return currentSession, nil
+		}
 		return empty, errors.New("a janela ZTNA foi fechada")
 	}
 }
@@ -481,7 +489,13 @@ func showWebMessage(title, message, icon string) {
 		return
 	}
 	defer window.Destroy()
-	_ = window.Bind("closeWindow", func() error { window.Terminate(); return nil })
+	_ = window.Bind("closeWindow", func() error {
+		complete(result{session: currentSession, err: func() error {
+			if strings.TrimSpace(currentSession.Token) == "" { return errors.New("a janela ZTNA foi fechada") }
+			return nil
+		}()})
+		return nil
+	})
 	severity := "notice"
 	if strings.EqualFold(icon, "Error") {
 		severity = "danger"
