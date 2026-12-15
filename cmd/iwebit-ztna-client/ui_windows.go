@@ -592,11 +592,15 @@ func showConnectionDashboardWindow(gatewayName string, endpoints []tunnel.Endpoi
 	_ = window.Bind("closeWindow", func() error { go func() { window.Dispatch(func() { window.Terminate() }) }(); return nil })
 	_ = window.Bind("terminateSession", func() (bool, error) {
 		// Do not wait for Portal/logout state propagation before closing this
-		// secondary dashboard window.
+		// secondary dashboard window. Also defer WM_QUIT until the RPC reply is
+		// back in JavaScript to avoid a WebView2 callback deadlock.
 		if terminate != nil {
 			go terminate()
 		}
-		go func() { window.Dispatch(func() { window.Terminate() }) }()
+		go func() {
+			time.Sleep(75 * time.Millisecond)
+			window.Dispatch(func() { window.Terminate() })
+		}()
 		return true, nil
 	})
 	endpointJSON, _ := json.Marshal(endpoints)
