@@ -26,8 +26,14 @@ type State struct {
 	LoginAvailable bool
 }
 
-//go:embed assets/iwebit-ztna.ico
-var applicationIcon []byte
+//go:embed assets/ztna_logo.png
+var desktopIcon []byte
+
+//go:embed assets/ztna_off.png
+var offlineIcon []byte
+
+//go:embed assets/ztna_on.png
+var connectedIcon []byte
 
 func Run(states <-chan State, openLogin chan<- struct{}, changePassword chan<- struct{}, reconfigure chan<- struct{}, quit chan<- struct{}) {
 	systray.Run(func() {
@@ -75,7 +81,11 @@ func Run(states <-chan State, openLogin chan<- struct{}, changePassword chan<- s
 }
 
 func setState(state State, status, open, change *systray.MenuItem) {
-	systray.SetIcon(applicationIcon)
+	if state.Mode == Connected {
+		systray.SetIcon(connectedIcon)
+	} else {
+		systray.SetIcon(offlineIcon)
+	}
 	message := state.Message
 	if message == "" {
 		message = "Agente ZTNA inativo."
