@@ -517,7 +517,7 @@ func showWebMessage(title, message, icon string) {
 // showConnectionDashboard is the visible proof of a working session. It is
 // opened only after StartClient has tested the route through relay, gateway and
 // private target. TCP port 3389 is opened directly in the RDP client.
-func showConnectionDashboard(gatewayName string, endpoints []tunnel.Endpoint) {
+func showConnectionDashboard(gatewayName string, endpoints []tunnel.Endpoint, terminate sessionTermination) {
 	// go-webview2 owns COM and a Win32 message loop. Use a dedicated locked
 	// Windows thread for the dashboard so it is independent of the MFA window.
 	done := make(chan struct{})
@@ -532,12 +532,12 @@ func showConnectionDashboard(gatewayName string, endpoints []tunnel.Endpoint) {
 			return
 		}
 		defer comCleanup()
-		showConnectionDashboardWindow(gatewayName, endpoints)
+		showConnectionDashboardWindow(gatewayName, endpoints, terminate)
 	}()
 	<-done
 }
 
-func showConnectionDashboardWindow(gatewayName string, endpoints []tunnel.Endpoint) {
+func showConnectionDashboardWindow(gatewayName string, endpoints []tunnel.Endpoint, terminate sessionTermination) {
 	log.Printf("ZTNA dashboard: starting dedicated WebView2 thread")
 	// The MFA window is terminated before this function is called. A short gap
 	// lets WebView2 release its COM/message-loop resources before the dashboard
@@ -586,6 +586,15 @@ func showConnectionDashboardWindow(gatewayName string, endpoints []tunnel.Endpoi
 		return "Utilize o endereço local " + endpoint.Address + " no cliente da aplicação.", nil
 	})
 	_ = window.Bind("closeWindow", func() error { go func() { window.Dispatch(func() { window.Terminate() }) }(); return nil })
+	_ = window.Bind("terminateSession", func() (bool, error) {
+		go func() {
+			if terminate != nil {
+				terminate()
+			}
+			window.Dispatch(func() { window.Terminate() })
+		}()
+		return true, nil
+	})
 	endpointJSON, _ := json.Marshal(endpoints)
 	dashboardHTML := webDashboardHTML(gatewayName, string(endpointJSON))
 	// Paint a lightweight document first; this avoids a blank WebView2 surface
