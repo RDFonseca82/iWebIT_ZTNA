@@ -139,6 +139,7 @@ func main() {
 	var activeConfigRevision int64
 	var activeGatewayName string
 	var lastLogFlush time.Time
+	var lastWindowClosedAt time.Time
 	loginAvailable := false
 	sessionActive := false
 	lastState := tray.State{Mode: tray.Inactive, Message: "A verificar o estado ZTNA…"}
@@ -202,7 +203,9 @@ func main() {
 
 	handleOpen := func() {
 		if sessionActive && len(activeEndpoints) > 0 {
+			lastWindowClosedAt = time.Time{}
 			showConnectionDashboard(activeGatewayName, activeEndpoints)
+			lastWindowClosedAt = time.Now()
 			return
 		}
 		if !loginAvailable {
@@ -242,6 +245,7 @@ func main() {
 			activeTunnels = manager
 			activeEndpoints = endpoints
 			activeConfigRevision = config.Revision
+			lastWindowClosedAt = time.Time{}
 			sessionActive = true
 			watchTunnels := activeTunnels
 			go func() {
@@ -274,6 +278,7 @@ func main() {
 			go showNativeError("Não foi possível iniciar sessão", userFacingLoginError(err))
 			return
 		}
+		lastWindowClosedAt = time.Now()
 	}
 
 	for {
@@ -361,10 +366,15 @@ func main() {
 				if configErr != nil {
 					states <- tray.State{Mode: tray.Disconnected, Message: "A ligação ZTNA foi interrompida. Será tentada nova ligação.", LoginAvailable: true}
 					log.Printf("ZTNA configuration read failed: %v", configErr)
-				} else if config.InactivityTimeoutMinutes > 0 && activity.IdleDuration() >= time.Duration(config.InactivityTimeoutMinutes)*time.Minute {
+				} else if !lastWindowClosedAt.IsZero() && activeTunnels != nil && time.Since(lastWindowClosedAt) >= 5*time.Minute && activeTunnels.IdleDuration() >= 5*time.Minute {
 					_ = client.Logout(context.Background())
 					sessionActive = false
-					record("warning", "agent.inactivity_disconnect", fmt.Sprintf("ZTNA desligado por inatividade após %d minutos", config.InactivityTimeoutMinutes))
+					if activeTunnels != nil {
+						activeTunnels.Close()
+						activeTunnels = nil
+					}
+					activeEndpoints = nil
+					record("warning", "agent.inactivity_disconnect", "ZTNA desligado após 5 minutos sem utilização da consola nem tráfego nos túneis")
 				} else if config.Revision != activeConfigRevision {
 					replacement, replacementEndpoints, replacementErr := tunnel.StartClient(ctx, config.Applications, func(ticketContext context.Context, applicationID int) (tunnel.ClientTicket, error) {
 						issued, issueErr := client.TunnelTicket(ticketContext, applicationID)
