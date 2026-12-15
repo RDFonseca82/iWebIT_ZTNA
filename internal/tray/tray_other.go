@@ -18,4 +18,4 @@ type State struct {
 	LoginAvailable bool
 }
 
-func Run(_ <-chan State, _ chan<- struct{}, _ chan<- struct{}, _ chan<- struct{}) {}
+func Run(_ <-chan State, _ chan<- struct{}, _ chan<- struct{}, _ chan<- struct{}, _ chan<- struct{}) {}
