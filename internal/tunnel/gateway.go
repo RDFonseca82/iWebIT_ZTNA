@@ -147,7 +147,14 @@ func runGatewayOnce(ctx context.Context, options GatewayOptions) error {
 		}
 		target, dialErr := net.DialTimeout("tcp", net.JoinHostPort(application.Hostname, strconv.Itoa(application.Port)), 10*time.Second)
 		if dialErr != nil {
-			_ = writeCommand(relayCommand{Type: "open_result", StreamID: command.StreamID, Error: "target_unavailable"})
+			// Preserve a safe, actionable diagnostic. The client must know which
+			// configured destination failed; otherwise every RDP error looks like
+			// an authentication failure.
+			targetAddress := net.JoinHostPort(application.Hostname, strconv.Itoa(application.Port))
+			_ = writeCommand(relayCommand{
+				Type: "open_result", StreamID: command.StreamID,
+				Error: "target_unavailable:" + targetAddress + ":" + dialErr.Error(),
+			})
 			continue
 		}
 		streamsMu.Lock()
