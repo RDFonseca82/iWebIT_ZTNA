@@ -51,5 +51,17 @@ if ! systemctl restart "${SERVICE_NAME}"; then
     fail "A nova versão não iniciou; a versão anterior foi restaurada. Consulte: journalctl -u ${SERVICE_NAME} -n 100 --no-pager"
 fi
 
+# Bootstrap the independent update timer for gateways installed before it
+# existed.  Future checks run even if the connector cannot contact the Portal
+# or relay during its normal startup.
+raw_url="https://raw.githubusercontent.com/${REPOSITORY}/main/deploy/gateway"
+curl --fail --location --silent --show-error "${raw_url}/iwebit-ztna-update.service" \
+  -o /etc/systemd/system/iwebit-ztna-update.service
+curl --fail --location --silent --show-error "${raw_url}/iwebit-ztna-update.timer" \
+  -o /etc/systemd/system/iwebit-ztna-update.timer
+chmod 0644 /etc/systemd/system/iwebit-ztna-update.service /etc/systemd/system/iwebit-ztna-update.timer
+systemctl daemon-reload
+systemctl enable --now iwebit-ztna-update.timer
+
 echo "Gateway ZTNA atualizada para ${version}."
 systemctl --no-pager --full status "${SERVICE_NAME}"

@@ -92,7 +92,15 @@ printf 'IWEBIT_ZTNA_CONTROL_PLANE_URL=%s\nIWEBIT_ZTNA_ID_SYNC=%s\nIWEBIT_ZTNA_EN
 chmod 0600 /etc/iwebit-ztna/agent.env
 
 systemctl daemon-reload
-systemctl enable --now iwebit-ztna
+curl --fail --silent --show-error -L \
+  "https://raw.githubusercontent.com/${REPOSITORY}/main/deploy/gateway/iwebit-ztna-update.service" \
+  -o /etc/systemd/system/iwebit-ztna-update.service
+curl --fail --silent --show-error -L \
+  "https://raw.githubusercontent.com/${REPOSITORY}/main/deploy/gateway/iwebit-ztna-update.timer" \
+  -o /etc/systemd/system/iwebit-ztna-update.timer
+chmod 0644 /etc/systemd/system/iwebit-ztna-update.service /etc/systemd/system/iwebit-ztna-update.timer
+systemctl daemon-reload
+systemctl enable --now iwebit-ztna iwebit-ztna-update.timer
 
 for _ in $(seq 1 30); do
   if [[ -s /var/lib/iwebit-ztna/credentials.json ]]; then

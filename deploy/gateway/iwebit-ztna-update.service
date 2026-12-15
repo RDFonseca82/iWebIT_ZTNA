@@ -1,0 +1,16 @@
+[Unit]
+Description=Check and install verified iWebIT ZTNA Gateway updates
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=root
+EnvironmentFile=-/etc/iwebit-ztna/agent.env
+ExecStart=/usr/bin/iwebit-ztna --update
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/usr/bin /var/lib/iwebit-ztna
+

@@ -26,6 +26,9 @@ type Config struct {
 	Interval     time.Duration
 	RestartAfter bool
 	Version      string
+	// Report is optional operational telemetry. It deliberately contains no
+	// release payload, token or URL with credentials.
+	Report func(severity, eventType, message string)
 }
 
 type Manager struct {
@@ -34,13 +37,13 @@ type Manager struct {
 }
 
 type release struct {
-	TagName string  `json:"tag_name"`
-	Prerelease bool `json:"prerelease"`
-	Assets []asset `json:"assets"`
+	TagName    string  `json:"tag_name"`
+	Prerelease bool    `json:"prerelease"`
+	Assets     []asset `json:"assets"`
 }
 
 type asset struct {
-	Name string `json:"name"`
+	Name               string `json:"name"`
 	BrowserDownloadURL string `json:"browser_download_url"`
 }
 
@@ -54,23 +57,28 @@ func New(cfg Config) *Manager {
 func (m *Manager) Run(ctx context.Context) {
 	ticker := time.NewTicker(m.config.Interval)
 	defer ticker.Stop()
-	m.check(ctx)
+	m.Check(ctx)
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			m.check(ctx)
+			m.Check(ctx)
 		}
 	}
 }
 
-func (m *Manager) check(ctx context.Context) {
+// Check performs one verified update attempt. It is public so the systemd
+// gateway update service can run the same code path without starting the
+// long-running connector or depending on Portal connectivity.
+func (m *Manager) Check(ctx context.Context) {
 	if m.config.Repository == "" || m.config.Version == "dev" {
+		m.report("warning", "gateway.update_skipped", "A versão atual da gateway não está definida; não foi efetuada atualização.")
 		return
 	}
 	latest, err := m.latestRelease(ctx)
 	if err != nil {
+		m.report("warning", "gateway.update_check_failed", err.Error())
 		return
 	}
 	if strings.TrimPrefix(latest.TagName, "v") == strings.TrimPrefix(m.config.Version, "v") {
@@ -78,27 +86,41 @@ func (m *Manager) check(ctx context.Context) {
 	}
 	archiveAsset, checksumAsset, err := selectAssets(latest.Assets)
 	if err != nil {
+		m.report("warning", "gateway.update_incomplete_release", err.Error())
 		return
 	}
 	archivePath, err := m.download(ctx, archiveAsset)
 	if err != nil {
+		m.report("warning", "gateway.update_download_failed", err.Error())
 		return
 	}
 	defer os.Remove(archivePath)
 	checksumsPath, err := m.download(ctx, checksumAsset)
 	if err != nil {
+		m.report("warning", "gateway.update_checksum_download_failed", err.Error())
 		return
 	}
 	defer os.Remove(checksumsPath)
 	expected, err := checksumFor(checksumsPath, filepath.Base(archiveAsset.Name))
 	if err != nil || !verifySHA256(archivePath, expected) {
+		m.report("error", "gateway.update_checksum_failed", "A atualização foi rejeitada porque o checksum não corresponde à release.")
 		return
 	}
 	if err := installArchive(archivePath); err != nil {
+		m.report("error", "gateway.update_install_failed", err.Error())
 		return
 	}
+	m.report("info", "gateway.updated", "Gateway atualizada para "+latest.TagName)
 	if m.config.RestartAfter {
-		_ = exec.CommandContext(ctx, "systemctl", "restart", "iwebit-ztna").Run()
+		if err := exec.CommandContext(ctx, "systemctl", "restart", "iwebit-ztna").Run(); err != nil {
+			m.report("error", "gateway.update_restart_failed", err.Error())
+		}
+	}
+}
+
+func (m *Manager) report(severity, eventType, message string) {
+	if m.config.Report != nil {
+		m.config.Report(severity, eventType, message)
 	}
 }
 
