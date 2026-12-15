@@ -145,12 +145,12 @@ func runGatewayOnce(ctx context.Context, options GatewayOptions) error {
 			_ = writeCommand(relayCommand{Type: "open_result", StreamID: command.StreamID, Error: "application_not_allowed"})
 			continue
 		}
-		target, dialErr := net.DialTimeout("tcp", net.JoinHostPort(application.Hostname, strconv.Itoa(application.Port)), 10*time.Second)
+		targetAddress := applicationTargetAddress(application.Hostname, application.Port)
+		target, dialErr := net.DialTimeout("tcp", targetAddress, 10*time.Second)
 		if dialErr != nil {
 			// Preserve a safe, actionable diagnostic. The client must know which
 			// configured destination failed; otherwise every RDP error looks like
 			// an authentication failure.
-			targetAddress := net.JoinHostPort(application.Hostname, strconv.Itoa(application.Port))
 			_ = writeCommand(relayCommand{
 				Type: "open_result", StreamID: command.StreamID,
 				Error: "target_unavailable:" + targetAddress + ":" + dialErr.Error(),
@@ -222,3 +222,19 @@ func number(value any) (int, bool) {
 }
 
 var _ = errors.New
+
+func applicationTargetAddress(hostname string, port int) string {
+	hostname = strings.TrimSpace(hostname)
+	// Older Portal records sometimes stored host and port together in
+	// Hostname (for example 10.1.10.100:10000) while retaining Port=443.
+	// Accept that representation so existing applications keep working.
+	if host, embeddedPort, err := net.SplitHostPort(hostname); err == nil {
+		if parsed, parseErr := strconv.Atoi(embeddedPort); parseErr == nil && parsed >= 1 && parsed <= 65535 {
+			hostname, port = host, parsed
+		}
+	}
+	if port < 1 || port > 65535 {
+		port = 1
+	}
+	return net.JoinHostPort(hostname, strconv.Itoa(port))
+}
