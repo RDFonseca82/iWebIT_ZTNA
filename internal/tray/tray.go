@@ -6,7 +6,6 @@ import (
 	"bytes"
 	_ "embed"
 	"encoding/binary"
-	"image"
 	"image/png"
 
 	"github.com/getlantern/systray"
