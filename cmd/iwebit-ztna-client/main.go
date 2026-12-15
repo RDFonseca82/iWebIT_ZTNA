@@ -135,6 +135,7 @@ func main() {
 	updateStarted := false
 	var activeTunnels *tunnel.ClientManager
 	var activeEndpoints []tunnel.Endpoint
+	var activeConfigRevision int64
 	var activeGatewayName string
 	lastLogFlush := time.Now()
 	loginAvailable := false
@@ -263,6 +264,7 @@ func main() {
 			return
 		}
 		activeEndpoints = endpoints
+		activeConfigRevision = config.Revision
 		watchTunnels := activeTunnels
 		go func() {
 			for {
@@ -286,7 +288,7 @@ func main() {
 	}
 
 	for {
-		if sessionActive && time.Since(lastLogFlush) >= 5*time.Minute {
+		if time.Since(lastLogFlush) >= 5*time.Minute {
 			if err := runtimeLogs.Flush(ctx, 100, client.Logs); err != nil {
 				log.Printf("runtime log batch upload failed: %v", err)
 			} else {
@@ -334,6 +336,33 @@ func main() {
 					_ = client.Logout(context.Background())
 					sessionActive = false
 					record("warning", "agent.inactivity_disconnect", fmt.Sprintf("ZTNA desligado por inatividade após %d minutos", config.InactivityTimeoutMinutes))
+				} else if config.Revision != activeConfigRevision {
+					replacement, replacementEndpoints, replacementErr := tunnel.StartClient(ctx, config.Applications, func(ticketContext context.Context, applicationID int) (tunnel.ClientTicket, error) {
+						issued, issueErr := client.TunnelTicket(ticketContext, applicationID)
+						return tunnel.ClientTicket{RelayURL: issued.RelayURL, Ticket: issued.Ticket}, issueErr
+					})
+					if replacementErr != nil || len(replacementEndpoints) == 0 {
+						if replacement != nil {
+							replacement.Close()
+						}
+						message := "Não foi possível aplicar a atualização de aplicações autorizadas."
+						if replacementErr != nil {
+							message += " " + replacementErr.Error()
+						}
+						record("warning", "agent.application_sync_failed", message)
+						log.Printf("ZTNA application sync failed: %s", message)
+					} else {
+						previous := activeTunnels
+						activeTunnels = replacement
+						activeEndpoints = replacementEndpoints
+						activeConfigRevision = config.Revision
+						if previous != nil {
+							previous.Close()
+						}
+						record("info", "agent.applications_updated", fmt.Sprintf("Aplicações ZTNA atualizadas automaticamente; revisão %d", config.Revision))
+						states <- tray.State{Mode: tray.Connected, Message: "Aplicações ZTNA atualizadas automaticamente.", LoginAvailable: true}
+						log.Printf("ZTNA applications updated automatically; revision=%d applications=%d", config.Revision, len(replacementEndpoints))
+					}
 				}
 			}
 			refreshStatus()
