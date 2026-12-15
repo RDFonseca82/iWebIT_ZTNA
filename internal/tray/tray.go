@@ -29,7 +29,7 @@ type State struct {
 //go:embed assets/iwebit-ztna.ico
 var applicationIcon []byte
 
-func Run(states <-chan State, openLogin chan<- struct{}, changePassword chan<- struct{}, quit chan<- struct{}) {
+func Run(states <-chan State, openLogin chan<- struct{}, changePassword chan<- struct{}, reconfigure chan<- struct{}, quit chan<- struct{}) {
 	systray.Run(func() {
 		status := systray.AddMenuItem("A verificar o estado ZTNA…", "Estado do agente ZTNA")
 		status.Disable()
@@ -38,6 +38,7 @@ func Run(states <-chan State, openLogin chan<- struct{}, changePassword chan<- s
 		open.Hide()
 		change := systray.AddMenuItem("Alterar password", "Alterar password depois da autenticação")
 		change.Disable()
+		reconfigureCompany := systray.AddMenuItem("Alterar empresa (IdSync)", "Registar este computador noutra empresa")
 		exit := systray.AddMenuItem("Sair", "Fechar o agente ZTNA")
 		setState(State{Mode: Inactive, Message: "A verificar o estado ZTNA…"}, status, open, change)
 		go func() {
@@ -53,6 +54,11 @@ func Run(states <-chan State, openLogin chan<- struct{}, changePassword chan<- s
 				case <-change.ClickedCh:
 					select {
 					case changePassword <- struct{}{}:
+					default:
+					}
+				case <-reconfigureCompany.ClickedCh:
+					select {
+					case reconfigure <- struct{}{}:
 					default:
 					}
 				case <-exit.ClickedCh:
