@@ -122,3 +122,5 @@ jobs:
             dist/*.msi
             dist/checksums.txt
           generate_release_notes: true
+
+# Release v0.1.31 build trigger; keep this branch immutable after publication.
