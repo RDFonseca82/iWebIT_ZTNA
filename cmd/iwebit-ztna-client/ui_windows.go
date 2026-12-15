@@ -22,9 +22,26 @@ import (
 	"github.com/RDFonseca82/iWebIT_ZTNA/internal/controlplane"
 	"github.com/RDFonseca82/iWebIT_ZTNA/internal/tunnel"
 	"github.com/jchv/go-webview2"
+	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
 )
 
+const coinitApartmentThreaded = 0x2
+
+var (
+	webViewOle32          = windows.NewLazySystemDLL("ole32.dll")
+	webViewCoInitializeEx = webViewOle32.NewProc("CoInitializeEx")
+	webViewCoUninitialize = webViewOle32.NewProc("CoUninitialize")
+)
+
+func initializeWebViewCOM() (func(), error) {
+	hr, _, _ := webViewCoInitializeEx.Call(0, coinitApartmentThreaded)
+	// S_OK (0) and S_FALSE (1) both mean this thread is initialized for COM.
+	if hr != 0 && hr != 1 {
+		return nil, fmt.Errorf("CoInitializeEx falhou (HRESULT 0x%x)", hr)
+	}
+	return func() { _, _, _ = webViewCoUninitialize.Call() }, nil
+}
 type uiField struct {
 	Name  string
 	Label string
@@ -233,13 +250,10 @@ func runAuthConsole(ctx context.Context, client *controlplane.UserClient, idSync
 	var completeOnce sync.Once
 	complete := func(value result) {
 		completeOnce.Do(func() {
-			// Close the WebView2 message loop before returning the result. Sending
-			// the result first lets main() destroy this window while Dispatch is
-			// still queued, which can leave a white, unresponsive surface.
-			go func() {
-				window.Dispatch(func() { window.Terminate() })
-				completed <- value
-			}()
+			// Terminate immediately; queueing a second callback can strand the
+			// MFA window while the next WebView2 is being created.
+			window.Terminate()
+			completed <- value
 		})
 	}
 	var challengeToken string
@@ -289,7 +303,7 @@ func runAuthConsole(ctx context.Context, client *controlplane.UserClient, idSync
 	window.Run()
 	select {
 	case value := <-completed: return value.session, value.err
-	default: return empty, errors.New("a janela ZTNA foi fechada")
+	case <-time.After(2 * time.Second): return empty, errors.New("a janela ZTNA foi fechada")
 	}
 }
 
@@ -327,12 +341,10 @@ func browserForm(title, description string, fields []uiField) (map[string]string
 	var completeOnce sync.Once
 	complete := func(output result) {
 		completeOnce.Do(func() {
-			// Always terminate first, then release the result to the caller.
-			// This keeps the WebView2 COM/message-loop lifetime ordered.
-			go func() {
-				window.Dispatch(func() { window.Terminate() })
-				completed <- output
-			}()
+			// Terminate directly from the callback so the native message loop
+			// cannot remain blocked waiting for a queued Dispatch message.
+			window.Terminate()
+			completed <- output
 		})
 	}
 	if err := window.Bind("submitForm", func(values map[string]string) (bool, error) {
@@ -358,7 +370,7 @@ func browserForm(title, description string, fields []uiField) (map[string]string
 	select {
 	case output := <-completed:
 		return output.values, output.err
-	default:
+	case <-time.After(2 * time.Second):
 		return nil, fmt.Errorf("a janela ZTNA foi fechada")
 	}
 }
@@ -373,9 +385,26 @@ func newWebWindow(title string, width, height int) (window webview2.WebView) {
 			window = nil
 		}
 	}()
+	// Each native surface gets its own profile. A closing MFA window must never
+	// lock the dashboard profile and leave the next WebView2 surface blank.
+	root := strings.TrimSpace(os.Getenv("ProgramData"))
+	if root == "" {
+		root = os.TempDir()
+	}
+	slug := strings.NewReplacer("\\", "_", "/", "_", ":", "_", " ", "_").Replace(strings.ToLower(title))
+	dataPath := filepath.Join(root, "iWebIT", "ZTNA", "WebView2", slug)
+	if err := os.MkdirAll(dataPath, 0755); err != nil {
+		fallbackRoot := filepath.Join(os.TempDir(), "iWebIT", "ZTNA", "WebView2")
+		dataPath = filepath.Join(fallbackRoot, slug)
+		if fallbackErr := os.MkdirAll(dataPath, 0700); fallbackErr != nil {
+			log.Printf("WebView2 profile directory unavailable: %v", fallbackErr)
+			dataPath = ""
+		}
+	}
 	window = webview2.NewWithOptions(webview2.WebViewOptions{
 		Debug:     false,
 		AutoFocus: true,
+		DataPath:  dataPath,
 		WindowOptions: webview2.WindowOptions{
 			Title:  title,
 			Width:  uint(width),
@@ -413,7 +442,7 @@ func showWebMessage(title, message, icon string) {
 		return
 	}
 	defer window.Destroy()
-	_ = window.Bind("closeWindow", func() error { go func() { window.Dispatch(func() { window.Terminate() }) }(); return nil })
+	_ = window.Bind("closeWindow", func() error { window.Terminate(); return nil })
 	severity := "notice"
 	if strings.EqualFold(icon, "Error") {
 		severity = "danger"
@@ -433,6 +462,13 @@ func showConnectionDashboard(gatewayName string, endpoints []tunnel.Endpoint) {
 		runtime.LockOSThread()
 		defer runtime.UnlockOSThread()
 		defer close(done)
+		comCleanup, err := initializeWebViewCOM()
+		if err != nil {
+			log.Printf("ZTNA dashboard: COM initialization failed: %v", err)
+			legacyConnectionDashboard(gatewayName, endpoints)
+			return
+		}
+		defer comCleanup()
 		showConnectionDashboardWindow(gatewayName, endpoints)
 	}()
 	<-done
@@ -457,7 +493,9 @@ func showConnectionDashboardWindow(gatewayName string, endpoints []tunnel.Endpoi
 			legacyConnectionDashboard(gatewayName, endpoints)
 		}
 	}()
+	log.Printf("ZTNA dashboard: creating WebView2")
 	window := newWebWindow("iWebIT ZTNA — Sessão segura", 980, 690)
+	log.Printf("ZTNA dashboard: WebView2 creation returned (available=%t)", window != nil)
 	if window == nil {
 		log.Printf("ZTNA dashboard: WebView2 unavailable; using native fallback")
 		legacyConnectionDashboard(gatewayName, endpoints)
