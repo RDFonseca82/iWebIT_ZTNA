@@ -67,9 +67,10 @@ func (m *ClientManager) report(failure Failure) {
 	}
 }
 
-// StartClient verifies every permitted route through relay and gateway before
-// exposing a loopback address. The previous behaviour bound 127.0.0.1 first,
-// which made an unavailable gateway look like a working RDP tunnel.
+// StartClient creates loopback listeners for every authorized application without
+// blocking the console on a gateway probe. The private target is verified when
+// the user opens an application, so one unavailable target cannot hide the
+// remaining applications or terminate the authenticated session.
 func StartClient(ctx context.Context, applications []map[string]any, ticket func(context.Context, int) (ClientTicket, error)) (*ClientManager, []Endpoint, error) {
 	clientContext, cancel := context.WithCancel(ctx)
 	manager := &ClientManager{
@@ -78,28 +79,14 @@ func StartClient(ctx context.Context, applications []map[string]any, ticket func
 		cancel:   cancel,
 	}
 	endpoints := make([]Endpoint, 0, len(applications))
-	probeErrors := make([]string, 0)
-
 	for _, application := range applications {
 		id, ok := number(application["IdZtnaApplication"])
-		if !ok || id < 1 {
-			continue
-		}
+		if !ok || id < 1 { continue }
 		protocol, _ := application["Protocol"].(string)
-		if !supported(protocol) {
-			continue
-		}
+		if !supported(protocol) { continue }
 		name, _ := application["Name"].(string)
 		port, _ := number(application["Port"])
 		endpoint := Endpoint{ApplicationID: id, Name: name, Protocol: strings.ToLower(protocol), TargetPort: port}
-
-		if err := probeClient(clientContext, endpoint, ticket); err != nil {
-			// One unavailable private target must not tear down the authenticated
-			// session or hide other working applications.
-			probeErrors = append(probeErrors, fmt.Sprintf("%s: %v", displayName(endpoint), err))
-			continue
-		}
-
 		listener, err := net.Listen("tcp", "127.0.0.1:0")
 		if err != nil {
 			manager.Close()
@@ -110,12 +97,8 @@ func StartClient(ctx context.Context, applications []map[string]any, ticket func
 		endpoints = append(endpoints, endpoint)
 		go acceptLoop(clientContext, manager, listener, endpoint, ticket)
 	}
-
 	if len(endpoints) == 0 {
 		manager.Close()
-		if len(probeErrors) > 0 {
-			return nil, nil, fmt.Errorf("nenhuma aplicação ficou disponível: %s", strings.Join(probeErrors, "; "))
-		}
 		return nil, nil, fmt.Errorf("não existem aplicações TCP, HTTP ou HTTPS autorizadas")
 	}
 	return manager, endpoints, nil
