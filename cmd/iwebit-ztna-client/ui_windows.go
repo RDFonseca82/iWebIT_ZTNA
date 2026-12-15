@@ -290,13 +290,15 @@ func runAuthConsole(ctx context.Context, client *controlplane.UserClient, idSync
 		return nil
 	}); err != nil { return empty, err }
 	if err := window.Bind("terminateSession", func() (bool, error) {
-		// Return to the login document immediately. Network logout and local
-		// tunnel cleanup must never run on the WebView2 callback path.
+		// The WebView2 RPC callback must do no UI/COM work. Some WebView2
+		// runtimes deadlock when Dispatch/Navigate is called before the RPC
+		// response has been returned to JavaScript.
 		currentSession = controlplane.UserSession{}
 		currentEndpoints = nil
 		dashboardGateway = ""
-		setPage("login", "Sessão terminada. A preparar uma nova sessão segura…")
 		go func() {
+			time.Sleep(75 * time.Millisecond)
+			setPage("login", "Sessão terminada. A preparar uma nova sessão segura…")
 			_ = client.Logout(context.Background())
 			if terminate != nil {
 				terminate()
