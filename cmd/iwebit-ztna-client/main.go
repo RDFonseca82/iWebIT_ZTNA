@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime/debug"
 	"strings"
 	"syscall"
 	"time"
@@ -36,6 +37,11 @@ func main() {
 	defer release()
 	closeLog := configureRuntimeLogger()
 	defer closeLog()
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			log.Printf("fatal unhandled panic: %v\\n%s", recovered, debug.Stack())
+		}
+	}()
 
 	baseURL := "https://agent.iwebit.app/"
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -63,6 +69,9 @@ func main() {
 		}
 	}
 	agentKey, agentSecret := bootstrap.AgentIdentity()
+	// An administrator can permanently remove this agent in the Portal. Only an
+	// explicit 401/404 clears its local credentials; network failures never do.
+	agentKey, agentSecret = recoverDeletedEnrollment(ctx, baseURL, agentKey, agentSecret)
 	if agentKey == "" || agentSecret == "" {
 		hostname, _ := os.Hostname()
 		for {
@@ -388,17 +397,39 @@ func configureRuntimeLogger() func() {
 	if err != nil {
 		return func() {}
 	}
-	directory = filepath.Join(directory, "iWebIT", "ZTNA")
+	directory = filepath.Join(directory, "iWebIT", "ZTNA", "logs")
 	if err := os.MkdirAll(directory, 0700); err != nil {
 		return func() {}
 	}
-	file, err := os.OpenFile(filepath.Join(directory, "agent.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
+	path := filepath.Join(directory, "diagnostics.log")
+	_ = rotateDiagnosticLog(path, 5*1024*1024)
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
 	if err != nil {
 		return func() {}
 	}
 	log.SetOutput(file)
 	log.SetFlags(log.LstdFlags | log.LUTC)
+	log.SetPrefix("iWebIT ZTNA ")
+	log.Printf("diagnostics log started: %s", path)
 	return func() { _ = file.Close() }
+}
+
+func rotateDiagnosticLog(path string, maximumSize int64) error {
+	info, err := os.Stat(path)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		return err
+	}
+	if info.Size() < maximumSize {
+		return nil
+	}
+	backup := path + ".1"
+	if err := os.Remove(backup); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return os.Rename(path, backup)
 }
 
 func changePasswordFlow(ctx context.Context, client *controlplane.UserClient) error {
