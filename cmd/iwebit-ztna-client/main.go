@@ -266,7 +266,20 @@ func main() {
 			record("info", "agent.authenticated", "Sessão ZTNA autenticada; configuração e permissões obtidas do Portal")
 			refreshStatus()
 			return activeGatewayName, endpoints, nil
-		}); err != nil {
+, func() {
+				sessionActive = false
+				lastWindowClosedAt = time.Time{}
+				if activeTunnels != nil {
+					activeTunnels.Close()
+					activeTunnels = nil
+				}
+				activeEndpoints = nil
+				states <- tray.State{Mode: tray.Inactive, Message: "Sessão terminada. Pode iniciar sessão novamente.", LoginAvailable: true}
+				record("info", "agent.session_terminated", "Sessão ZTNA terminada pelo utilizador")
+			}		}); err != nil {
+			if strings.Contains(err.Error(), "session_terminated_by_user") {
+				return
+			}
 			record("error", "agent.login_failed", err.Error())
 			if activeTunnels != nil && !sessionActive {
 				activeTunnels.Close()
@@ -409,9 +422,10 @@ func main() {
 }
 
 type dashboardSetup func(controlplane.UserSession) (string, []tunnel.Endpoint, error)
+type sessionTermination func()
 
-func authenticateUser(ctx context.Context, client *controlplane.UserClient, idSync string, record func(string, string, string), setup dashboardSetup) error {
-	session, err := runAuthConsole(ctx, client, idSync, setup)
+func authenticateUser(ctx context.Context, client *controlplane.UserClient, idSync string, record func(string, string, string), setup dashboardSetup, terminate sessionTermination) error {
+	session, err := runAuthConsole(ctx, client, idSync, setup, terminate)
 	if err != nil {
 		return err
 	}
