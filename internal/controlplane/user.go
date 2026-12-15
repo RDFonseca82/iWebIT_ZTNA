@@ -44,6 +44,7 @@ type UserLoginResponse struct {
 	ChallengeToken string `json:"challenge_token"`
 	Method        string `json:"method"`
 	MaskedMobile  string `json:"masked_mobile"`
+	MaskedEmail   string `json:"masked_email"`
 }
 
 type UserSession struct {
@@ -132,6 +133,12 @@ func (c *UserClient) Login(ctx context.Context, username, password string) (User
 
 func (c *UserClient) RequestSMS(ctx context.Context, challengeToken string) error {
 	return c.request(ctx, http.MethodPost, "/api/v1/ztna/client/mfa/request-sms", map[string]string{
+		"challenge_token": challengeToken,
+	}, nil, false)
+}
+
+func (c *UserClient) RequestEmail(ctx context.Context, challengeToken string) error {
+	return c.request(ctx, http.MethodPost, "/api/v1/ztna/client/mfa/request-email", map[string]string{
 		"challenge_token": challengeToken,
 	}, nil, false)
 }
