@@ -203,7 +203,18 @@ func main() {
 	handleOpen := func() {
 		if sessionActive && len(activeEndpoints) > 0 {
 			lastWindowClosedAt = time.Time{}
-			showConnectionDashboard(activeGatewayName, activeEndpoints)
+			showConnectionDashboard(activeGatewayName, activeEndpoints, func() {
+				_ = client.Logout(context.Background())
+				sessionActive = false
+				lastWindowClosedAt = time.Time{}
+				if activeTunnels != nil {
+					activeTunnels.Close()
+					activeTunnels = nil
+				}
+				activeEndpoints = nil
+				states <- tray.State{Mode: tray.Inactive, Message: "Sessão terminada. Pode iniciar sessão novamente.", LoginAvailable: true}
+				record("info", "agent.session_terminated", "Sessão ZTNA terminada pelo utilizador")
+			})
 			lastWindowClosedAt = time.Now()
 			return
 		}
