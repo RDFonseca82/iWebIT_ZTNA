@@ -14,7 +14,6 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/RDFonseca82/iWebIT_ZTNA/internal/activity"
 	"github.com/RDFonseca82/iWebIT_ZTNA/internal/bootstrap"
 	"github.com/RDFonseca82/iWebIT_ZTNA/internal/controlplane"
 	"github.com/RDFonseca82/iWebIT_ZTNA/internal/logbuffer"
