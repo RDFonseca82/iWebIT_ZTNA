@@ -228,7 +228,7 @@ func runAuthConsole(ctx context.Context, client *controlplane.UserClient, idSync
 	complete := func(value result) {
 		completeOnce.Do(func() {
 			completed <- value
-			window.Dispatch(func() { window.Terminate() })
+			go func() { window.Dispatch(func() { window.Terminate() }) }()
 		})
 	}
 	setPage := func(stage, message string) { window.Dispatch(func() { window.SetHtml(authConsoleHTML(stage, message)) }) }
@@ -302,7 +302,7 @@ func browserForm(title, description string, fields []uiField) (map[string]string
 			completed <- output
 			// Bind callbacks run on a WebView/COM thread. Terminate uses the
 			// Win32 message queue, so it must be dispatched to the UI thread.
-			window.Dispatch(func() { window.Terminate() })
+			go func() { window.Dispatch(func() { window.Terminate() }) }()
 		})
 	}
 	if err := window.Bind("submitForm", func(values map[string]string) (bool, error) {
@@ -373,7 +373,7 @@ func showWebMessage(title, message, icon string) {
 		return
 	}
 	defer window.Destroy()
-	_ = window.Bind("closeWindow", func() error { window.Dispatch(func() { window.Terminate() }); return nil })
+	_ = window.Bind("closeWindow", func() error { go func() { window.Dispatch(func() { window.Terminate() }) }(); return nil })
 	severity := "notice"
 	if strings.EqualFold(icon, "Error") {
 		severity = "danger"
@@ -412,7 +412,7 @@ func showConnectionDashboard(gatewayName string, endpoints []tunnel.Endpoint) {
 		}
 		return "Utilize o endereço local " + endpoint.Address + " no cliente da aplicação.", nil
 	})
-	_ = window.Bind("closeWindow", func() error { window.Dispatch(func() { window.Terminate() }); return nil })
+	_ = window.Bind("closeWindow", func() error { go func() { window.Dispatch(func() { window.Terminate() }) }(); return nil })
 	endpointJSON, _ := json.Marshal(endpoints)
 	window.SetHtml(webDashboardHTML(gatewayName, string(endpointJSON)))
 	window.Run()
