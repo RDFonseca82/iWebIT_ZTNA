@@ -25,10 +25,10 @@ jobs:
         with:
           go-version: "1.22"
       - name: Build Linux gateway
-        env:
-          VERSION: v0.1.${{ github.run_number }}
         run: |
           set -euo pipefail
+          VERSION="$(sed -n 's/^version=//p' .github/release-request | head -n 1)"
+          VERSION="${VERSION:-v0.1.${GITHUB_RUN_NUMBER}}"
           mkdir -p dist
           for arch in amd64 arm64; do
             GOOS=linux GOARCH="$arch" CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=${VERSION}" -o dist/iwebit-ztna ./cmd/iwebit-ztna
@@ -36,10 +36,10 @@ jobs:
           done
           GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=${VERSION}" -o dist/iwebit-ztna_relay_linux_amd64 ./cmd/iwebit-ztna-relay
       - name: Build Windows ZIP
-        env:
-          VERSION: v0.1.${{ github.run_number }}
         run: |
           set -euo pipefail
+          VERSION="$(sed -n 's/^version=//p' .github/release-request | head -n 1)"
+          VERSION="${VERSION:-v0.1.${GITHUB_RUN_NUMBER}}"
           GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -H windowsgui -X main.version=${VERSION}" -o dist/iwebit-ztna-client.exe ./cmd/iwebit-ztna-client
           7z a dist/iwebit-ztna_windows_amd64.zip dist/iwebit-ztna-client.exe
       - uses: actions/upload-artifact@v4
@@ -71,9 +71,9 @@ jobs:
           dotnet-version: "8.x"
       - name: Build Windows MSI
         shell: pwsh
-        env:
-          VERSION: v0.1.${{ github.run_number }}
         run: |
+          $versionLine = Get-Content .github/release-request | Where-Object { $_ -like "version=*" } | Select-Object -First 1
+          if ($versionLine) { $env:VERSION = $versionLine.Substring(8).Trim() } else { $env:VERSION = "v0.1.$env:GITHUB_RUN_NUMBER" }
           $env:CGO_ENABLED = "0"
           $productVersion = $env:VERSION.TrimStart("v")
           New-Item -ItemType Directory -Force -Path dist | Out-Null
@@ -94,6 +94,13 @@ jobs:
     needs: [build-linux, build-msi]
     runs-on: ubuntu-latest
     steps:
+      - name: Determine release version
+        id: release_version
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="$(sed -n 's/^version=//p' .github/release-request | head -n 1)"
+          echo "version=${VERSION:-v0.1.${GITHUB_RUN_NUMBER}}" >> "$GITHUB_OUTPUT"
       - uses: actions/download-artifact@v4
         with:
           name: ztna-release-linux-and-zip
@@ -106,8 +113,8 @@ jobs:
         run: (cd dist && sha256sum *.tar.gz *.zip *.msi iwebit-ztna_relay_linux_amd64 > checksums.txt)
       - uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.1.${{ github.run_number }}
-          name: iWebIT ZTNA v0.1.${{ github.run_number }}
+          tag_name: ${{ steps.release_version.outputs.version }}
+          name: iWebIT ZTNA ${{ steps.release_version.outputs.version }}
           generate_release_notes: true
           files: |
             dist/iwebit-ztna_linux_amd64.tar.gz
