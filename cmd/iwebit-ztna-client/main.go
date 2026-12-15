@@ -138,7 +138,7 @@ func main() {
 	var activeEndpoints []tunnel.Endpoint
 	var activeConfigRevision int64
 	var activeGatewayName string
-	lastLogFlush := time.Now()
+	var lastLogFlush time.Time
 	loginAvailable := false
 	sessionActive := false
 	lastState := tray.State{Mode: tray.Inactive, Message: "A verificar o estado ZTNA…"}
