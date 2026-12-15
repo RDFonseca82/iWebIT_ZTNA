@@ -281,19 +281,11 @@ func runAuthConsole(ctx context.Context, client *controlplane.UserClient, idSync
 	}); err != nil { return empty, err }
 	if err := window.Bind("closeWindow", func() error {
 		complete(result{session: currentSession, err: func() error {
-			if currentSession.ExpiresAt.IsZero() { return errors.New("a janela ZTNA foi fechada") }
+			if strings.TrimSpace(currentSession.Token) == "" { return errors.New("a janela ZTNA foi fechada") }
 			return nil
 		}()})
 		return nil
 	}); err != nil { return empty, err }
-	if err := window.Bind("submitMFA", func(code string) (bool, error) {
-		code = strings.TrimSpace(code)
-		if code == "" { return false, errors.New("introduza o código MFA") }
-		challengeMu := code
-		_ = challengeMu
-		return true, nil
-	}); err != nil { return empty, err }
-	// The MFA callback is rebound below after the challenge token is declared.
 	_ = window.Bind("cancelConsole", func() error { complete(result{err: errors.New("a janela ZTNA foi fechada")}); return nil })
 	var challengeToken string
 	var challengeMu sync.RWMutex
