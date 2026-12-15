@@ -424,6 +424,12 @@ func showWebMessage(title, message, icon string) {
 // opened only after StartClient has tested the route through relay, gateway and
 // private target. TCP port 3389 is opened directly in the RDP client.
 func showConnectionDashboard(gatewayName string, endpoints []tunnel.Endpoint) {
+	// The native dashboard is the reliable default on Windows. WebView2 can be
+	// enabled explicitly after validating the installed runtime.
+	if !strings.EqualFold(os.Getenv("IWEBIT_ZTNA_WEBVIEW_DASHBOARD"), "true") {
+		legacyConnectionDashboard(gatewayName, endpoints)
+		return
+	}
 	// Dashboard failures must never terminate an authenticated agent.
 	defer func() {
 		if recovered := recover(); recovered != nil {
