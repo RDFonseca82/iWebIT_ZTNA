@@ -59,6 +59,9 @@
         <RegistryValue Name="InstallFolder" Type="string" Value="[ZTNAFOLDER]" KeyPath="yes" />
         <RegistryValue Name="IdSync" Type="string" Value="[IDSYNC]" />
       </RegistryKey>
+      <RegistryKey Root="HKLM" Key="Software\Microsoft\Windows\CurrentVersion\Run">
+        <RegistryValue Name="iWebIT ZTNA" Type="string" Value="&quot;[ZTNAFOLDER]iwebit-ztna-client.exe&quot;" />
+      </RegistryKey>
     </Component>
 
     <Component Id="AgentShortcuts" Directory="ZTNAFOLDER" Guid="*">
@@ -67,14 +70,6 @@
           Directory="APPLICATIONPROGRAMSFOLDER"
           Name="iWebIT ZTNA Agent"
           Description="Abrir o agente iWebIT ZTNA"
-          Target="[!AgentExecutableFile]"
-          Icon="ProductIcon"
-          WorkingDirectory="ZTNAFOLDER" />
-      <Shortcut
-          Id="StartupShortcut"
-          Directory="StartupFolder"
-          Name="iWebIT ZTNA Agent"
-          Description="Iniciar o agente iWebIT ZTNA com o Windows"
           Target="[!AgentExecutableFile]"
           Icon="ProductIcon"
           WorkingDirectory="ZTNAFOLDER" />
