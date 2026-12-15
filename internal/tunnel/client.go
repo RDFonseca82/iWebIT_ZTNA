@@ -38,8 +38,9 @@ type ClientManager struct {
 	listeners []net.Listener
 	failures  chan Failure
 	done      chan struct{}
-	cancel    context.CancelFunc
-	close     sync.Once
+	cancel       context.CancelFunc
+	close        sync.Once
+	lastActivity atomic.Int64
 }
 
 func (m *ClientManager) Close() {
@@ -55,6 +56,21 @@ func (m *ClientManager) Close() {
 func (m *ClientManager) Failures() <-chan Failure { return m.failures }
 
 func (m *ClientManager) Done() <-chan struct{} { return m.done }
+
+// Touch records activity on a local endpoint or relay stream. It is intentionally
+// monotonic and lock-free so high-throughput tunnels do not contend on a mutex.
+func (m *ClientManager) Touch() {
+	m.lastActivity.Store(time.Now().UnixNano())
+}
+
+func (m *ClientManager) IdleDuration() time.Duration {
+	last := m.lastActivity.Load()
+	if last <= 0 {
+		return 0
+	}
+	return time.Since(time.Unix(0, last))
+}
+
 
 func (m *ClientManager) report(failure Failure) {
 	select {
@@ -78,6 +94,7 @@ func StartClient(ctx context.Context, applications []map[string]any, ticket func
 		done:     make(chan struct{}),
 		cancel:   cancel,
 	}
+	manager.Touch()
 	endpoints := make([]Endpoint, 0, len(applications))
 	for _, application := range applications {
 		id, ok := number(application["IdZtnaApplication"])
@@ -119,8 +136,9 @@ func acceptLoop(ctx context.Context, manager *ClientManager, listener net.Listen
 		if err != nil {
 			return
 		}
+		manager.Touch()
 		go func() {
-			if err := bridgeClient(ctx, local, endpoint, ticket); err != nil {
+			if err := bridgeClient(ctx, manager, local, endpoint, ticket); err != nil {
 				manager.report(Failure{Endpoint: endpoint, Stage: "connection", Err: err})
 			}
 		}()
@@ -141,7 +159,7 @@ func probeClient(ctx context.Context, endpoint Endpoint, ticket func(context.Con
 	return connection.Close()
 }
 
-func bridgeClient(ctx context.Context, local net.Conn, endpoint Endpoint, ticket func(context.Context, int) (ClientTicket, error)) error {
+func bridgeClient(ctx context.Context, manager *ClientManager, local net.Conn, endpoint Endpoint, ticket func(context.Context, int) (ClientTicket, error)) error {
 	defer local.Close()
 	issued, err := ticket(ctx, endpoint.ApplicationID)
 	if err != nil {
@@ -161,6 +179,7 @@ func bridgeClient(ctx context.Context, local net.Conn, endpoint Endpoint, ticket
 		for {
 			count, readErr := local.Read(buffer)
 			if count > 0 {
+				manager.Touch()
 				write.Lock()
 				writeErr := websocketConnection.WriteMessage(websocket.BinaryMessage, buffer[:count])
 				write.Unlock()
@@ -180,6 +199,7 @@ func bridgeClient(ctx context.Context, local net.Conn, endpoint Endpoint, ticket
 			return fmt.Errorf("o relay interrompeu a ligação: %w", readErr)
 		}
 		if kind == websocket.BinaryMessage {
+			manager.Touch()
 			if _, writeErr := local.Write(data); writeErr != nil {
 				return writeErr
 			}
