@@ -27,11 +27,20 @@ import (
 var version = "dev"
 
 func main() {
-	if len(os.Args) == 2 && os.Args[1] == "--cleanup" {
-		if err := bootstrap.ClearLocalState(); err != nil {
-			log.Printf("cleanup of local ZTNA data failed: %v", err)
+	if len(os.Args) == 2 {
+		switch os.Args[1] {
+		case "--cleanup":
+			if err := bootstrap.ClearLocalState(); err != nil {
+				log.Printf("cleanup of local ZTNA data failed: %v", err)
+			}
+			return
+		case "--prepare-runtime":
+			if err := bootstrap.PrepareRuntimeDataDirectory(); err != nil {
+				log.Printf("preparation of common ZTNA log folder failed: %v", err)
+				os.Exit(1)
+			}
+			return
 		}
-		return
 	}
 
 	primary, release, openExisting, instanceErr := acquireSingleInstance()
@@ -400,17 +409,16 @@ func applyConfiguration(ctx context.Context, client *controlplane.UserClient, up
 }
 
 func configureRuntimeLogger() func() {
-	directory, err := os.UserConfigDir()
+	directory, err := bootstrap.RuntimeDataDirectory()
 	if err != nil {
 		return func() {}
 	}
-	directory = filepath.Join(directory, "iWebIT", "ZTNA", "logs")
-	if err := os.MkdirAll(directory, 0700); err != nil {
+	if err := os.MkdirAll(directory, 0770); err != nil {
 		return func() {}
 	}
-	path := filepath.Join(directory, "diagnostics.log")
+	path := filepath.Join(directory, userScopedRuntimeFile("diagnostics", ".log"))
 	_ = rotateDiagnosticLog(path, 5*1024*1024)
-	file, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0660)
 	if err != nil {
 		return func() {}
 	}
@@ -475,11 +483,25 @@ func readSecret(label string) (string, error) {
 }
 
 func runtimeLogPath() string {
-	dir, err := os.UserConfigDir()
+	directory, err := bootstrap.RuntimeDataDirectory()
 	if err != nil {
-		return filepath.Join(os.TempDir(), "iwebit-ztna-runtime-logs.jsonl")
+		return filepath.Join(os.TempDir(), userScopedRuntimeFile("runtime-logs", ".jsonl"))
 	}
-	return filepath.Join(dir, "iWebIT", "ZTNA", "runtime-logs.jsonl")
+	return filepath.Join(directory, userScopedRuntimeFile("runtime-logs", ".jsonl"))
+}
+
+func userScopedRuntimeFile(prefix, extension string) string {
+	name := strings.TrimSpace(os.Getenv("USERNAME"))
+	if name == "" {
+		name = "default"
+	}
+	name = strings.Map(func(value rune) rune {
+		if (value >= 'a' && value <= 'z') || (value >= 'A' && value <= 'Z') || (value >= '0' && value <= '9') || value == '-' || value == '_' {
+			return value
+		}
+		return '_'
+	}, name)
+	return prefix + "-" + name + extension
 }
 
 func saveSession(session controlplane.UserSession) error {
