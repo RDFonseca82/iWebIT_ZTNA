@@ -1,1 +1,2 @@
-publish v0.1.46 single WebView2 console with COM-safe lifecycle
+version=v0.1.46
+Single WebView2 console with COM-safe lifecycle and deterministic shutdown.
