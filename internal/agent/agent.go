@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/RDFonseca82/iWebIT_ZTNA/internal/config"
+	"github.com/RDFonseca82/iWebIT_ZTNA/internal/hostmetrics"
 	"github.com/RDFonseca82/iWebIT_ZTNA/internal/controlplane"
 	"github.com/RDFonseca82/iWebIT_ZTNA/internal/logbuffer"
 	"github.com/RDFonseca82/iWebIT_ZTNA/internal/tunnel"
@@ -92,6 +93,8 @@ func (a *Agent) Run(ctx context.Context) error {
 	// boot, which left an already-installed gateway permanently pending when
 	// the Portal had initially returned an empty RelayURL.
 	var gatewayMu sync.RWMutex
+	var gatewayStats tunnel.GatewayStats
+	var hostSampler hostmetrics.Sampler
 	gatewayConfig := portalConfig
 	var gatewayCancel context.CancelFunc
 	activeRelayURL := ""
@@ -124,7 +127,8 @@ func (a *Agent) Run(ctx context.Context) error {
 				issued, issueErr := client.RelayTicket(ticketContext)
 				return issued.Ticket, issueErr
 			},
-			Applications: func() []map[string]any {
+			Stats: &gatewayStats,
+		Applications: func() []map[string]any {
 				gatewayMu.RLock()
 				defer gatewayMu.RUnlock()
 				return append([]map[string]any(nil), gatewayConfig.Applications...)
@@ -152,7 +156,26 @@ func (a *Agent) Run(ctx context.Context) error {
 		case <-ctx.Done():
 			return nil
 		case <-timer.C:
-			nextRevision, heartbeatErr := client.Heartbeat(ctx, a.config.Version, transport, 0, revision, "")
+			metrics := hostSampler.Sample()
+			activeTunnels, activeSessions, bytesReceived, bytesSent := gatewayStats.Snapshot()
+			telemetry := controlplane.GatewayTelemetry{
+				ActiveTunnels: activeTunnels, ActiveSessions: activeSessions,
+				BytesReceived: bytesReceived, BytesSent: bytesSent,
+			}
+			// Linux host metrics are optional; the heartbeat remains valid if a
+			// particular /proc or filesystem metric is unavailable.
+			if metrics.CPUPercent != nil {
+				telemetry.CPUPercent = metrics.CPUPercent
+				telemetry.MemoryUsedBytes = metrics.MemoryUsedBytes
+				telemetry.MemoryTotalBytes = metrics.MemoryTotalBytes
+				telemetry.DiskUsedBytes = metrics.DiskUsedBytes
+				telemetry.DiskTotalBytes = metrics.DiskTotalBytes
+				telemetry.Load1 = metrics.Load1
+				telemetry.Load5 = metrics.Load5
+				telemetry.Load15 = metrics.Load15
+				telemetry.UptimeSeconds = metrics.UptimeSeconds
+			}
+			nextRevision, heartbeatErr := client.Heartbeat(ctx, a.config.Version, transport, 0, revision, "", telemetry)
 			if heartbeatErr != nil {
 				record("error", "gateway.heartbeat_failed", heartbeatErr.Error())
 				log.Printf("heartbeat failed: %v", heartbeatErr)
