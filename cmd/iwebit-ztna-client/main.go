@@ -211,81 +211,69 @@ func main() {
 			go showNativeNotice("iWebIT ZTNA", message)
 			return
 		}
-		if err := authenticateUser(ctx, client, idSync, record); err != nil {
-			record("error", "agent.login_failed", err.Error())
-			states <- tray.State{Mode: tray.Inactive, Message: "Não foi possível iniciar sessão. Verifique os dados e tente novamente.", LoginAvailable: true}
-			log.Printf("ZTNA login failed: %v", err)
-			go showNativeError("Não foi possível iniciar sessão", userFacingLoginError(err))
-			return
-		}
-		sessionActive = true
-		if err := applyConfiguration(ctx, client, &updateStarted); err != nil {
-			sessionActive = false
-			_ = client.Logout(context.Background())
-			states <- tray.State{Mode: tray.Disconnected, Message: "A sessão foi autenticada, mas a configuração ZTNA não está disponível.", LoginAvailable: true}
-			log.Printf("ZTNA configuration read failed: %v", err)
-			go showNativeError("Sessão iniciada, mas sem configuração", "A autenticação foi aceite, mas ainda não foi possível obter as aplicações autorizadas. Tente novamente dentro de momentos.")
-			return
-		}
-		config, configErr := client.Config(ctx)
-		if configErr != nil {
-			sessionActive = false
-			_ = client.Logout(context.Background())
-			states <- tray.State{Mode: tray.Disconnected, Message: "A sessão foi autenticada, mas a configuração ZTNA deixou de estar disponível.", LoginAvailable: true}
-			go showNativeError("Configuração ZTNA indisponível", "Não foi possível confirmar as aplicações autorizadas. Tente novamente dentro de momentos.")
-			return
-		}
-		if activeTunnels != nil {
-			activeTunnels.Close()
-			activeTunnels = nil
-		}
-		activeEndpoints = nil
-		var endpoints []tunnel.Endpoint
-		var tunnelErr error
-		activeTunnels, endpoints, tunnelErr = tunnel.StartClient(ctx, config.Applications, func(ticketContext context.Context, applicationID int) (tunnel.ClientTicket, error) {
-			issued, issueErr := client.TunnelTicket(ticketContext, applicationID)
-			return tunnel.ClientTicket{RelayURL: issued.RelayURL, Ticket: issued.Ticket}, issueErr
-		})
-		if tunnelErr != nil || len(endpoints) == 0 {
-			sessionActive = false
-			_ = client.Logout(context.Background())
+		if err := authenticateUser(ctx, client, idSync, record, func(session controlplane.UserSession) (string, []tunnel.Endpoint, error) {
+			if err := applyConfiguration(ctx, client, &updateStarted); err != nil {
+				_ = client.Logout(context.Background())
+				states <- tray.State{Mode: tray.Disconnected, Message: "A sessão foi autenticada, mas a configuração ZTNA não está disponível.", LoginAvailable: true}
+				return "", nil, fmt.Errorf("não foi possível obter a configuração ZTNA: %w", err)
+			}
+			config, configErr := client.Config(ctx)
+			if configErr != nil {
+				_ = client.Logout(context.Background())
+				states <- tray.State{Mode: tray.Disconnected, Message: "A configuração ZTNA não está disponível.", LoginAvailable: true}
+				return "", nil, fmt.Errorf("não foi possível confirmar as aplicações autorizadas: %w", configErr)
+			}
 			if activeTunnels != nil {
 				activeTunnels.Close()
 				activeTunnels = nil
 			}
 			activeEndpoints = nil
-			states <- tray.State{Mode: tray.Disconnected, Message: "Não foi possível criar os túneis ZTNA autorizados.", LoginAvailable: true}
-			message := "A sessão foi terminada por segurança. "
-			if tunnelErr != nil {
-				message += tunnelErr.Error()
-			} else {
-				message += "Não existem aplicações compatíveis autorizadas."
+			manager, endpoints, tunnelErr := tunnel.StartClient(ctx, config.Applications, func(ticketContext context.Context, applicationID int) (tunnel.ClientTicket, error) {
+				issued, issueErr := client.TunnelTicket(ticketContext, applicationID)
+				return tunnel.ClientTicket{RelayURL: issued.RelayURL, Ticket: issued.Ticket}, issueErr
+			})
+			if tunnelErr != nil || len(endpoints) == 0 {
+				if manager != nil { manager.Close() }
+				_ = client.Logout(context.Background())
+				states <- tray.State{Mode: tray.Disconnected, Message: "Não foi possível criar os endpoints ZTNA autorizados.", LoginAvailable: true}
+				if tunnelErr != nil { return "", nil, fmt.Errorf("a sessão foi terminada por segurança: %w", tunnelErr) }
+				return "", nil, errors.New("a sessão foi terminada por segurança: não existem aplicações compatíveis autorizadas")
 			}
-			go showNativeError("Não foi possível criar o túnel", message)
+			activeTunnels = manager
+			activeEndpoints = endpoints
+			activeConfigRevision = config.Revision
+			sessionActive = true
+			watchTunnels := activeTunnels
+			go func() {
+				for {
+					select {
+					case failure := <-watchTunnels.Failures():
+						message := fmt.Sprintf("%s: %v", failure.Endpoint.Name, failure.Err)
+						record("error", "agent.tunnel_connection_failed", message)
+						states <- tray.State{Mode: tray.Disconnected, Message: "Falhou a ligação à aplicação " + failure.Endpoint.Name + ".", LoginAvailable: true}
+						go showNativeError("Ligação ZTNA interrompida", message)
+					case <-watchTunnels.Done():
+						return
+					}
+				}
+			}()
+			for _, endpoint := range endpoints {
+				log.Printf("ZTNA local endpoint %s (%s) ready at %s; relay connection starts when opened", endpoint.Name, endpoint.Protocol, endpoint.Address)
+			}
+			record("info", "agent.authenticated", "Sessão ZTNA autenticada; configuração e permissões obtidas do Portal")
+			refreshStatus()
+			return activeGatewayName, endpoints, nil
+		}); err != nil {
+			record("error", "agent.login_failed", err.Error())
+			if activeTunnels != nil && !sessionActive {
+				activeTunnels.Close()
+				activeTunnels = nil
+			}
+			states <- tray.State{Mode: tray.Inactive, Message: "Não foi possível iniciar sessão. Verifique os dados e tente novamente.", LoginAvailable: true}
+			log.Printf("ZTNA login failed: %v", err)
+			go showNativeError("Não foi possível iniciar sessão", userFacingLoginError(err))
 			return
 		}
-		activeEndpoints = endpoints
-		activeConfigRevision = config.Revision
-		watchTunnels := activeTunnels
-		go func() {
-			for {
-				select {
-				case failure := <-watchTunnels.Failures():
-					message := fmt.Sprintf("%s: %v", failure.Endpoint.Name, failure.Err)
-					record("error", "agent.tunnel_connection_failed", message)
-					states <- tray.State{Mode: tray.Disconnected, Message: "Falhou a ligação à aplicação " + failure.Endpoint.Name + ".", LoginAvailable: true}
-					showNativeError("Ligação ZTNA interrompida", message)
-				case <-watchTunnels.Done():
-					return
-				}
-			}
-		}()
-		for _, endpoint := range endpoints {
-			log.Printf("ZTNA local endpoint %s (%s) ready at %s; relay connection starts when opened", endpoint.Name, endpoint.Protocol, endpoint.Address)
-		}
-		record("info", "agent.authenticated", "Sessão ZTNA autenticada; configuração e permissões obtidas do Portal")
-		refreshStatus()
-		showConnectionDashboard(activeGatewayName, activeEndpoints)
 	}
 
 	for {
@@ -411,8 +399,8 @@ func main() {
 	}
 }
 
-func authenticateUser(ctx context.Context, client *controlplane.UserClient, idSync string, record func(string, string, string)) error {
-	session, err := runAuthConsole(ctx, client, idSync)
+func authenticateUser(ctx context.Context, client *controlplane.UserClient, idSync string, record func(string, string, string), setup dashboardSetup) error {
+	session, err := runAuthConsole(ctx, client, idSync, setup)
 	if err != nil {
 		return err
 	}
