@@ -227,8 +227,6 @@ func collectPasswordChange() (string, string, string, error) {
 // browserForm renders iWebIT's own HTML/CSS interface inside a WebView2 native
 // window. It does not start a web server or open the user's browser.
 
-type dashboardSetup func(controlplane.UserSession) (string, []tunnel.Endpoint, error)
-
 func runAuthConsole(ctx context.Context, client *controlplane.UserClient, idSync string, setup dashboardSetup) (controlplane.UserSession, error) {
 	var empty controlplane.UserSession
 	if strings.EqualFold(os.Getenv("IWEBIT_ZTNA_WEBVIEW_UI"), "false") {
