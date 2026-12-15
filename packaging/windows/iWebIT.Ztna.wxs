@@ -38,7 +38,11 @@
     <!-- This runs only for a real removal, not during a MajorUpgrade. It clears
          the interactive user's IdSync, enrollment credentials, session and logs. -->
     <CustomAction Id="ClearAgentUserState" FileRef="AgentExecutableFile" ExeCommand="--cleanup" Execute="immediate" Return="ignore" />
+    <!-- Executed elevated after the binary is installed. It creates the common
+         logs folder and grants Builtin Users modify access only to that folder. -->
+    <CustomAction Id="PrepareAgentRuntimeData" FileRef="AgentExecutableFile" ExeCommand="--prepare-runtime" Execute="deferred" Return="check" Impersonate="no" />
     <InstallExecuteSequence>
+      <Custom Action="PrepareAgentRuntimeData" After="InstallFiles" Condition='NOT REMOVE~="ALL"' />
       <Custom Action="ClearAgentUserState" Before="RemoveFiles" Condition='REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE' />
     </InstallExecuteSequence>
   </Package>
