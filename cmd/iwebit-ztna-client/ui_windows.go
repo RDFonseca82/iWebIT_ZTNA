@@ -231,40 +231,40 @@ func runAuthConsole(ctx context.Context, client *controlplane.UserClient, idSync
 			go func() { window.Dispatch(func() { window.Terminate() }) }()
 		})
 	}
-\tvar challengeToken string
-\tvar challengeMu sync.RWMutex
-\tsetPage := func(stage, message string) { go func() { window.Dispatch(func() { window.SetHtml(authConsoleHTML(stage, message)) }) }() }
-\tif err := window.Bind("submitMFA", func(code string) (bool, error) {
-\t\tcode = strings.TrimSpace(code)
-\t\tif code == "" { return false, errors.New("introduza o código MFA") }
-\t\tchallengeMu.RLock()
-\t\ttoken := challengeToken
-\t\tchallengeMu.RUnlock()
-\t\tif token == "" { return false, errors.New("o desafio MFA expirou; reinicie a autenticação") }
-\t\tgo func() {
-\t\t\tsession, verifyErr := client.VerifyMFA(ctx, token, code)
-\t\t\tif verifyErr != nil { setPage("mfa", verifyErr.Error()); return }
-\t\t\tcomplete(result{session: session})
-\t\t}()
-\t\treturn true, nil
-\t}); err != nil { return empty, err }
-\tif err := window.Bind("submitLogin", func(username, password string) (bool, error) {
-\t\tusername, password = strings.TrimSpace(username), strings.TrimSpace(password)
-\t\tif username == "" || password == "" { return false, errors.New("introduza o utilizador e a password") }
-\t\tgo func() {
-\t\t\tlogin, err := client.Login(ctx, username, password)
-\t\t\tif err != nil { setPage("login", err.Error()); return }
-\t\t\tif !login.MFARequired { setPage("login", "O Portal não exigiu MFA; o acesso por password isolada foi recusado."); return }
-\t\t\tif login.Method == "sms" {
-\t\t\t\tif err := client.RequestSMS(ctx, login.ChallengeToken); err != nil { setPage("login", err.Error()); return }
-\t\t\t}
-\t\t\tchallengeMu.Lock()
-\t\t\tchallengeToken = login.ChallengeToken
-\t\t\tchallengeMu.Unlock()
-\t\t\tsetPage("mfa", "")
-\t\t}()
-\t\treturn true, nil
-\t}); err != nil { return empty, err }
+	var challengeToken string
+	var challengeMu sync.RWMutex
+	setPage := func(stage, message string) { go func() { window.Dispatch(func() { window.SetHtml(authConsoleHTML(stage, message)) }) }() }
+	if err := window.Bind("submitMFA", func(code string) (bool, error) {
+		code = strings.TrimSpace(code)
+		if code == "" { return false, errors.New("introduza o código MFA") }
+		challengeMu.RLock()
+		token := challengeToken
+		challengeMu.RUnlock()
+		if token == "" { return false, errors.New("o desafio MFA expirou; reinicie a autenticação") }
+		go func() {
+			session, verifyErr := client.VerifyMFA(ctx, token, code)
+			if verifyErr != nil { setPage("mfa", verifyErr.Error()); return }
+			complete(result{session: session})
+		}()
+		return true, nil
+	}); err != nil { return empty, err }
+	if err := window.Bind("submitLogin", func(username, password string) (bool, error) {
+		username, password = strings.TrimSpace(username), strings.TrimSpace(password)
+		if username == "" || password == "" { return false, errors.New("introduza o utilizador e a password") }
+		go func() {
+			login, err := client.Login(ctx, username, password)
+			if err != nil { setPage("login", err.Error()); return }
+			if !login.MFARequired { setPage("login", "O Portal não exigiu MFA; o acesso por password isolada foi recusado."); return }
+			if login.Method == "sms" {
+				if err := client.RequestSMS(ctx, login.ChallengeToken); err != nil { setPage("login", err.Error()); return }
+			}
+			challengeMu.Lock()
+			challengeToken = login.ChallengeToken
+			challengeMu.Unlock()
+			setPage("mfa", "")
+		}()
+		return true, nil
+	}); err != nil { return empty, err }
 	if err := window.Bind("cancelConsole", func() error { complete(result{err: errors.New("a janela ZTNA foi fechada")}); return nil }); err != nil { return empty, err }
 	window.SetHtml(authConsoleHTML("login", ""))
 	window.Run()
