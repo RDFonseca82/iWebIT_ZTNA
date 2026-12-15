@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"html"
+	"log"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -352,8 +353,17 @@ func browserForm(title, description string, fields []uiField) (map[string]string
 	}
 }
 
-func newWebWindow(title string, width, height int) webview2.WebView {
-	return webview2.NewWithOptions(webview2.WebViewOptions{
+func newWebWindow(title string, width, height int) (window webview2.WebView) {
+	// WebView2 can panic during COM/runtime initialisation when the runtime is
+	// unavailable or corrupted. Never let that terminate the authenticated
+	// agent: callers already have a native UI fallback for this case.
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			log.Printf("WebView2 initialization failed; using native UI fallback: %v", recovered)
+			window = nil
+		}
+	}()
+	window = webview2.NewWithOptions(webview2.WebViewOptions{
 		Debug:     false,
 		AutoFocus: true,
 		WindowOptions: webview2.WindowOptions{
@@ -363,6 +373,7 @@ func newWebWindow(title string, width, height int) webview2.WebView {
 			Center: true,
 		},
 	})
+	return window
 }
 
 func webFormHTML(title, description string, fields []uiField) string {
