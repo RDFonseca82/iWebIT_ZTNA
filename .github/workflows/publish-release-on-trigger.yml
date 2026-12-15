@@ -40,7 +40,7 @@ jobs:
           VERSION: v0.1.${{ github.run_number }}
         run: |
           set -euo pipefail
-          GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=${VERSION}" -o dist/iwebit-ztna-client.exe ./cmd/iwebit-ztna-client
+          GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -H windowsgui -X main.version=${VERSION}" -o dist/iwebit-ztna-client.exe ./cmd/iwebit-ztna-client
           7z a dist/iwebit-ztna_windows_amd64.zip dist/iwebit-ztna-client.exe
       - uses: actions/upload-artifact@v4
         with:

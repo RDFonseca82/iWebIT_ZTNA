@@ -5,12 +5,14 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"html"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 
 	"github.com/RDFonseca82/iWebIT_ZTNA/internal/tunnel"
+	"github.com/jchv/go-webview2"
 	"golang.org/x/sys/windows/registry"
 )
 
@@ -169,10 +171,147 @@ func collectPasswordChange() (string, string, string, error) {
 	return values["current"], values["next"], values["confirmation"], nil
 }
 
-// browserForm is retained as the internal call-site name for compatibility,
-// but it deliberately renders a native Windows form.  No localhost server or
-// web browser is used for IdSync, password or MFA collection.
+// browserForm renders iWebIT's own HTML/CSS interface inside a WebView2 native
+// window. It does not start a web server or open the user's browser.
 func browserForm(title, description string, fields []uiField) (map[string]string, error) {
+	type result struct {
+		values map[string]string
+		err    error
+	}
+
+	window := newWebWindow(title, 560, 460)
+	if window == nil {
+		return legacyBrowserForm(title, description, fields)
+	}
+	defer window.Destroy()
+
+	completed := make(chan result, 1)
+	if err := window.Bind("submitForm", func(values map[string]string) (bool, error) {
+		for _, field := range fields {
+			if strings.TrimSpace(values[field.Name]) == "" {
+				return false, fmt.Errorf("preencha o campo %s", field.Label)
+			}
+		}
+		completed <- result{values: values}
+		window.Terminate()
+		return true, nil
+	}); err != nil {
+		return nil, err
+	}
+	if err := window.Bind("cancelForm", func() error {
+		completed <- result{err: fmt.Errorf("a janela ZTNA foi fechada")}
+		window.Terminate()
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+	window.SetHtml(webFormHTML(title, description, fields))
+	window.Run()
+
+	select {
+	case output := <-completed:
+		return output.values, output.err
+	default:
+		return nil, fmt.Errorf("a janela ZTNA foi fechada")
+	}
+}
+
+func newWebWindow(title string, width, height int) webview2.WebView {
+	return webview2.NewWithOptions(webview2.WebViewOptions{
+		Debug:     false,
+		AutoFocus: true,
+		WindowOptions: webview2.WindowOptions{
+			Title:  title,
+			Width:  uint(width),
+			Height: uint(height),
+			Center: true,
+		},
+	})
+}
+
+func webFormHTML(title, description string, fields []uiField) string {
+	var inputs strings.Builder
+	for _, field := range fields {
+		inputType := "text"
+		if field.Type == "password" {
+			inputType = "password"
+		}
+		fmt.Fprintf(&inputs, `<label for="%s">%s</label><input id="%s" type="%s" value="%s" autocomplete="%s" required>`,
+			html.EscapeString(field.Name), html.EscapeString(field.Label), html.EscapeString(field.Name), inputType,
+			html.EscapeString(field.Value), map[bool]string{true: "current-password", false: "username"}[field.Type == "password"])
+	}
+	fieldNames, _ := json.Marshal(func() []string {
+		values := make([]string, 0, len(fields))
+		for _, field := range fields {
+			values = append(values, field.Name)
+		}
+		return values
+	}())
+	return webPage(title, fmt.Sprintf(`<main class="dialog"><div class="brand"><span class="mark">i</span><span>iWebIT <b>ZTNA</b></span></div><h1>%s</h1><p>%s</p><form id="form">%s<div id="error" class="error"></div><div class="actions"><button type="button" class="secondary" onclick="cancelForm()">Cancelar</button><button type="submit">Continuar</button></div></form></main><script>const fields=%s;document.getElementById('form').addEventListener('submit',async e=>{e.preventDefault();const values={};for(const name of fields){values[name]=document.getElementById(name).value}try{await submitForm(values)}catch(error){document.getElementById('error').textContent=error.message||'Verifique os dados e tente novamente.'}});</script>`, html.EscapeString(title), html.EscapeString(description), inputs.String(), fieldNames))
+}
+
+func showWebMessage(title, message, icon string) {
+	window := newWebWindow(title, 520, 310)
+	if window == nil {
+		return
+	}
+	defer window.Destroy()
+	_ = window.Bind("closeWindow", func() error { window.Terminate(); return nil })
+	severity := "notice"
+	if strings.EqualFold(icon, "Error") {
+		severity = "danger"
+	}
+	window.SetHtml(webPage(title, fmt.Sprintf(`<main class="dialog"><div class="brand"><span class="mark">i</span><span>iWebIT <b>ZTNA</b></span></div><div class="status %s"></div><h1>%s</h1><p>%s</p><div class="actions"><button onclick="closeWindow()">Compreendi</button></div></main>`, severity, html.EscapeString(title), html.EscapeString(message))))
+	window.Run()
+}
+
+// showConnectionDashboard is the visible proof of a working session. It is
+// opened only after StartClient has tested the route through relay, gateway and
+// private target. TCP port 3389 is opened directly in the RDP client.
+func showConnectionDashboard(gatewayName string, endpoints []tunnel.Endpoint) {
+	window := newWebWindow("iWebIT ZTNA — Sessão segura", 980, 690)
+	if window == nil {
+		legacyConnectionDashboard(gatewayName, endpoints)
+		return
+	}
+	defer window.Destroy()
+	_ = window.Bind("openApplication", func(index int) (string, error) {
+		if index < 0 || index >= len(endpoints) {
+			return "", fmt.Errorf("aplicação inválida")
+		}
+		endpoint := endpoints[index]
+		if endpoint.TargetPort == 3389 {
+			if err := exec.Command("mstsc.exe", "/v:"+endpoint.Address).Start(); err != nil {
+				return "", fmt.Errorf("não foi possível abrir o Cliente de Ligação ao Ambiente de Trabalho Remoto: %w", err)
+			}
+			return "Cliente RDP aberto para " + endpoint.Address, nil
+		}
+		if endpoint.Protocol == "http" || endpoint.Protocol == "https" {
+			url := endpoint.Protocol + "://" + endpoint.Address
+			if err := exec.Command("rundll32.exe", "url.dll,FileProtocolHandler", url).Start(); err != nil {
+				return "", fmt.Errorf("não foi possível abrir a aplicação: %w", err)
+			}
+			return "Aplicação aberta", nil
+		}
+		return "Utilize o endereço local " + endpoint.Address + " no cliente da aplicação.", nil
+	})
+	_ = window.Bind("closeWindow", func() error { window.Terminate(); return nil })
+	endpointJSON, _ := json.Marshal(endpoints)
+	window.SetHtml(webDashboardHTML(gatewayName, string(endpointJSON)))
+	window.Run()
+}
+
+func webDashboardHTML(gatewayName, endpointJSON string) string {
+	return webPage("iWebIT ZTNA", fmt.Sprintf(`<main class="app"><header><div class="brand"><span class="mark">i</span><span>iWebIT <b>ZTNA</b></span></div><button class="secondary compact" onclick="closeWindow()">Fechar</button></header><section class="hero"><div class="status success"></div><div><span class="eyebrow">SESSÃO PROTEGIDA</span><h1>Túnel seguro estabelecido</h1><p>Ligado à gateway <b>%s</b>. O acesso é limitado às aplicações autorizadas e ao período desta sessão.</p></div></section><section><div class="section-title"><h2>Aplicações disponíveis</h2><span>Rota verificada através do relay e da gateway</span></div><div id="apps" class="cards"></div></section><footer><span>MFA validado · Os túneis terminam ao fechar sessão ou por inatividade.</span></footer></main><script>const apps=%s;const root=document.getElementById('apps');apps.forEach((app,index)=>{const rdp=Number(app.TargetPort)===3389;const card=document.createElement('article');card.className='card';card.innerHTML='<div class="card-icon">'+(rdp?'▣':'◉')+'</div><div class="card-body"><h3></h3><p></p><code></code></div><button></button>';card.querySelector('h3').textContent=app.Name;card.querySelector('p').textContent=rdp?'Ambiente de Trabalho Remoto protegido':String(app.Protocol||'TCP').toUpperCase()+' protegido';card.querySelector('code').textContent=app.Address;const button=card.querySelector('button');button.textContent=rdp?'Abrir RDP':'Abrir aplicação';button.onclick=async()=>{try{button.disabled=true;const response=await openApplication(index);document.getElementById('toast').textContent=response;document.getElementById('toast').className='toast show'}catch(error){document.getElementById('toast').textContent=error.message||'Não foi possível abrir a aplicação.';document.getElementById('toast').className='toast show error'}finally{setTimeout(()=>document.getElementById('toast').className='toast',4200);button.disabled=false}};root.appendChild(card)});</script><div id="toast" class="toast"></div>`, html.EscapeString(gatewayName), endpointJSON))
+}
+
+func webPage(title, body string) string {
+	return `<!doctype html><html lang="pt-PT"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'self' data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'"><title>` + html.EscapeString(title) + `</title><style>:root{color-scheme:dark;--navy:#071b35;--navy2:#0c294d;--blue:#1769e0;--light:#eaf2ff;--muted:#9fb6d5;--line:rgba(160,190,230,.16);--danger:#ff6b7a;--ok:#3ed598}*{box-sizing:border-box}body{margin:0;min-height:100vh;background:radial-gradient(circle at 92% 0,#1457ae 0,transparent 32%),linear-gradient(135deg,#06152a,#0a2544);font:15px 'Segoe UI',Arial,sans-serif;color:var(--light)}.dialog{max-width:510px;margin:0 auto;padding:38px 36px}.brand{display:flex;align-items:center;gap:10px;font-size:18px;font-weight:600;letter-spacing:.2px}.mark{display:grid;place-items:center;width:31px;height:31px;border-radius:11px;background:linear-gradient(145deg,#2f8cff,#0b4fae);font-size:23px;font-weight:800;box-shadow:0 8px 22px rgba(0,99,255,.28)}h1{font-size:28px;line-height:1.15;margin:31px 0 12px}h2{font-size:19px;margin:0}h3{font-size:17px;margin:0 0 5px}p{color:var(--muted);line-height:1.55;margin:0 0 25px}label{display:block;margin:18px 0 7px;color:#d4e3f7;font-weight:600}input{width:100%;border:1px solid var(--line);outline:0;border-radius:10px;padding:12px 13px;background:#06172d;color:#fff;font:16px 'Segoe UI'}input:focus{border-color:#4e9dff;box-shadow:0 0 0 3px rgba(65,143,255,.17)}button{border:0;border-radius:10px;padding:11px 17px;background:linear-gradient(135deg,#247cf5,#1460cc);color:white;font:600 14px 'Segoe UI';cursor:pointer;box-shadow:0 8px 18px rgba(0,78,192,.22)}button:hover{filter:brightness(1.08)}button:disabled{opacity:.6;cursor:wait}.actions{display:flex;justify-content:flex-end;gap:10px;margin-top:28px}.secondary{background:rgba(151,182,224,.13);box-shadow:none;border:1px solid var(--line)}.error{min-height:19px;color:var(--danger);margin-top:12px}.status{width:11px;height:11px;border-radius:100%;display:inline-block}.status.notice{background:#67a6ff;box-shadow:0 0 0 6px rgba(103,166,255,.15)}.status.danger{background:var(--danger);box-shadow:0 0 0 6px rgba(255,107,122,.16)}.status.success{background:var(--ok);box-shadow:0 0 0 7px rgba(62,213,152,.14);margin-top:10px}.app{max-width:900px;margin:auto;padding:28px 34px}header{display:flex;align-items:center;justify-content:space-between}.compact{padding:8px 13px}.hero{display:flex;gap:20px;padding:30px 0 27px;border-bottom:1px solid var(--line)}.hero h1{margin:5px 0 9px;font-size:29px}.hero p{margin:0}.eyebrow{font-size:11px;letter-spacing:1.5px;font-weight:700;color:#76b4ff}.section-title{display:flex;align-items:baseline;justify-content:space-between;margin:28px 0 15px}.section-title span,footer{font-size:13px;color:var(--muted)}.cards{display:grid;gap:12px}.card{display:flex;align-items:center;gap:16px;padding:17px;border:1px solid var(--line);border-radius:14px;background:linear-gradient(135deg,rgba(24,66,111,.68),rgba(7,28,54,.72))}.card-icon{display:grid;place-items:center;width:43px;height:43px;border-radius:12px;background:rgba(53,139,255,.17);color:#8fc1ff;font-size:23px}.card-body{flex:1}.card-body p{font-size:13px;margin:0 0 6px}.card code{font:12px Consolas,monospace;color:#b7d3fb}footer{padding:27px 0 0}.toast{position:fixed;right:24px;bottom:20px;opacity:0;transform:translateY(14px);padding:13px 16px;border-radius:10px;background:#123a68;border:1px solid var(--line);transition:.2s}.toast.show{opacity:1;transform:none}.toast.error{background:#62263a}@media(max-width:650px){.dialog,.app{padding:24px}.section-title{display:block}.section-title span{display:block;margin-top:6px}.card{align-items:flex-start;flex-wrap:wrap}.card button{width:100%}}</style></head><body>` + body + `</body></html>`
+}
+
+// legacyBrowserForm remains only as a fallback for a Windows installation
+// without the WebView2 runtime. It is never used on supported Windows 10/11.
+func legacyBrowserForm(title, description string, fields []uiField) (map[string]string, error) {
 	directory, err := os.UserCacheDir()
 	if err != nil {
 		directory = os.TempDir()
@@ -222,9 +361,7 @@ func showNativeError(title, message string) {
 }
 
 func showNativeMessage(title, message, icon string) {
-	quote := func(value string) string { return strings.ReplaceAll(value, "'", "''") }
-	script := fmt.Sprintf("Add-Type -AssemblyName System.Windows.Forms\n[System.Windows.Forms.MessageBox]::Show('%s', '%s', [System.Windows.Forms.MessageBoxButtons]::OK, [System.Windows.Forms.MessageBoxIcon]::%s) | Out-Null\n", quote(message), quote(title), icon)
-	_ = exec.Command("powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-STA", "-WindowStyle", "Hidden", "-Command", script).Run()
+	showWebMessage(title, message, icon)
 }
 
 func nativeWindowsFormScript(title, description string, fields []uiField) string {
@@ -263,7 +400,7 @@ func nativeWindowsFormScript(title, description string, fields []uiField) string
 // showConnectionDashboard makes a successful MFA session understandable to
 // the user: every permitted application has its local loopback endpoint and a
 // clear action. Closing this window never closes the authenticated tunnels.
-func showConnectionDashboard(gatewayName string, endpoints []tunnel.Endpoint) {
+func legacyConnectionDashboard(gatewayName string, endpoints []tunnel.Endpoint) {
 	data, err := json.Marshal(endpoints)
 	if err != nil {
 		return

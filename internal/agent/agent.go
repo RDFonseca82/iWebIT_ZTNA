@@ -6,13 +6,15 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"strings"
+	"sync"
 	"time"
 
 	"github.com/RDFonseca82/iWebIT_ZTNA/internal/config"
-	"github.com/RDFonseca82/iWebIT_ZTNA/internal/logbuffer"
 	"github.com/RDFonseca82/iWebIT_ZTNA/internal/controlplane"
-	"github.com/RDFonseca82/iWebIT_ZTNA/internal/updates"
+	"github.com/RDFonseca82/iWebIT_ZTNA/internal/logbuffer"
 	"github.com/RDFonseca82/iWebIT_ZTNA/internal/tunnel"
+	"github.com/RDFonseca82/iWebIT_ZTNA/internal/updates"
 )
 
 type Agent struct {
@@ -77,24 +79,66 @@ func (a *Agent) Run(ctx context.Context) error {
 
 	if portalConfigLoaded && a.config.AutoUpdate {
 		updater := updates.New(updates.Config{
-			Repository:  a.config.GitHubRepository,
-			Channel:     a.config.UpdateChannel,
-			Interval:    a.config.UpdateInterval,
+			Repository:   a.config.GitHubRepository,
+			Channel:      a.config.UpdateChannel,
+			Interval:     a.config.UpdateInterval,
 			RestartAfter: a.config.RestartAfterUpdate,
-			Version:     a.config.Version,
+			Version:      a.config.Version,
 		})
 		go updater.Run(ctx)
 	}
-	if portalConfigLoaded && portalConfig.RelayURL != "" {
-		go tunnel.RunGateway(ctx, tunnel.GatewayOptions{
-			RelayURL: portalConfig.RelayURL,
-			Ticket: func(ticketContext context.Context) (string, error) { issued, issueErr := client.RelayTicket(ticketContext); return issued.Ticket, issueErr },
-			Applications: func() []map[string]any { return portalConfig.Applications },
+	// The gateway must be able to recover when the central relay is configured
+	// after installation.  Previously RunGateway was started only once during
+	// boot, which left an already-installed gateway permanently pending when
+	// the Portal had initially returned an empty RelayURL.
+	var gatewayMu sync.RWMutex
+	gatewayConfig := portalConfig
+	var gatewayCancel context.CancelFunc
+	activeRelayURL := ""
+	transport := "pending"
+	startGateway := func(next controlplane.PortalConfig) {
+		relayURL := strings.TrimRight(strings.TrimSpace(next.RelayURL), "/")
+		gatewayMu.Lock()
+		gatewayConfig = next
+		gatewayMu.Unlock()
+
+		if relayURL == activeRelayURL {
+			return
+		}
+		if gatewayCancel != nil {
+			gatewayCancel()
+			gatewayCancel = nil
+		}
+		activeRelayURL = relayURL
+		if relayURL == "" {
+			transport = "pending"
+			return
+		}
+
+		gatewayContext, cancel := context.WithCancel(ctx)
+		gatewayCancel = cancel
+		transport = "relay"
+		go tunnel.RunGateway(gatewayContext, tunnel.GatewayOptions{
+			RelayURL: relayURL,
+			Ticket: func(ticketContext context.Context) (string, error) {
+				issued, issueErr := client.RelayTicket(ticketContext)
+				return issued.Ticket, issueErr
+			},
+			Applications: func() []map[string]any {
+				gatewayMu.RLock()
+				defer gatewayMu.RUnlock()
+				return append([]map[string]any(nil), gatewayConfig.Applications...)
+			},
 		})
 	}
-
-	transport := "pending"
-	if portalConfigLoaded && portalConfig.RelayURL != "" { transport = "relay" }
+	if portalConfigLoaded {
+		startGateway(portalConfig)
+	}
+	defer func() {
+		if gatewayCancel != nil {
+			gatewayCancel()
+		}
+	}()
 	var revision int64
 	if portalConfig.Revision > 0 {
 		revision = portalConfig.Revision
@@ -126,6 +170,7 @@ func (a *Agent) Run(ctx context.Context) error {
 			} else {
 				a.applyPortalConfig(nextConfig)
 				revision = nextConfig.Revision
+				startGateway(nextConfig)
 				record("info", "gateway.config_refreshed", "Configuração atualizada")
 			}
 			if time.Since(lastLogFlush) >= 5*time.Minute {
@@ -189,4 +234,3 @@ func (a *Agent) heartbeatInterval() time.Duration {
 	}
 	return a.config.HeartbeatInterval
 }
-

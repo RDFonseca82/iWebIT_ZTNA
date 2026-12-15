@@ -10,6 +10,8 @@
       Compressed="yes">
 
     <SummaryInformation Description="iWebIT ZTNA Windows Agent" />
+    <Icon Id="ProductIcon" SourceFile="internal\tray\assets\iwebit-ztna.ico" />
+    <Property Id="ARPPRODUCTICON" Value="ProductIcon" />
     <MajorUpgrade DowngradeErrorMessage="Já está instalada uma versão mais recente do iWebIT ZTNA Agent." />
     <MediaTemplate EmbedCab="yes" />
 
@@ -56,6 +58,7 @@
           Name="iWebIT ZTNA Agent"
           Description="Abrir o agente iWebIT ZTNA"
           Target="[!AgentExecutableFile]"
+          Icon="ProductIcon"
           WorkingDirectory="ZTNAFOLDER" />
       <Shortcut
           Id="StartupShortcut"
@@ -63,6 +66,7 @@
           Name="iWebIT ZTNA Agent"
           Description="Iniciar o agente iWebIT ZTNA com o Windows"
           Target="[!AgentExecutableFile]"
+          Icon="ProductIcon"
           WorkingDirectory="ZTNAFOLDER" />
       <Shortcut
           Id="DesktopShortcut"
@@ -70,6 +74,7 @@
           Name="iWebIT ZTNA"
           Description="Abrir o agente iWebIT ZTNA"
           Target="[!AgentExecutableFile]"
+          Icon="ProductIcon"
           WorkingDirectory="ZTNAFOLDER" />
       <RemoveFolder Id="RemoveApplicationProgramsFolder" Directory="APPLICATIONPROGRAMSFOLDER" On="uninstall" />
       <RegistryValue Root="HKLM" Key="Software\iWebIT\ZTNA" Name="StartMenuShortcut" Type="integer" Value="1" KeyPath="yes" />
