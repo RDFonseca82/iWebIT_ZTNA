@@ -130,7 +130,7 @@ func (r *relay) clientHandler(w http.ResponseWriter, req *http.Request) {
 	r.mu.Lock(); g:=r.gateways[ticket.ConnectorKey]; r.mu.Unlock(); if g==nil { _=conn.WriteJSON(command{Type:"error",Error:"gateway_offline"}); return }
 	id:=randomID(); b:=&bridge{id:id,client:conn,ready:make(chan error,1)}; g.mu.Lock(); g.streams[id]=b; g.mu.Unlock(); defer func(){g.mu.Lock();delete(g.streams,id);g.mu.Unlock();g.control(command{Type:"close",StreamID:id})}()
 	if err:=g.control(command{Type:"open",StreamID:id,Application:ticket});err!=nil { return }
-	select { case err:=<-b.ready: if err!=nil { _=conn.WriteJSON(command{Type:"error",Error:"target_unavailable"});return }; case <-time.After(15*time.Second): _=conn.WriteJSON(command{Type:"error",Error:"gateway_timeout"});return }
+	select { case err:=<-b.ready: if err!=nil { _=conn.WriteJSON(command{Type:"error",Error:err.Error()});return }; case <-time.After(15*time.Second): _=conn.WriteJSON(command{Type:"error",Error:"gateway_timeout"});return }
 	if err:=conn.WriteJSON(command{Type:"ready"});err!=nil{return}
 	for { kind,data,err:=conn.ReadMessage();if err!=nil{return};if kind==websocket.BinaryMessage { r.bytesReceived.Add(int64(len(data))); payload:=append([]byte(id),data...);if g.binary(payload)!=nil{return}; r.bytesSent.Add(int64(len(data))) } }
 }
