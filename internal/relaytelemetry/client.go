@@ -26,6 +26,21 @@ type Status struct {
 	ActiveGateways int       `json:"active_gateways"`
 	ActiveClients  int       `json:"active_clients"`
 	QueuedEvents   int       `json:"queued_events"`
+
+	// Capacity fields are optional so an older Portal can continue accepting
+	// the existing status contract unchanged.
+	ActiveTunnels    int      `json:"active_tunnels,omitempty"`
+	CPUPercent       *float64 `json:"cpu_percent,omitempty"`
+	MemoryUsedBytes  *int64   `json:"memory_used_bytes,omitempty"`
+	MemoryTotalBytes *int64   `json:"memory_total_bytes,omitempty"`
+	DiskUsedBytes    *int64   `json:"disk_used_bytes,omitempty"`
+	DiskTotalBytes   *int64   `json:"disk_total_bytes,omitempty"`
+	Load1            *float64 `json:"load_1,omitempty"`
+	Load5            *float64 `json:"load_5,omitempty"`
+	Load15           *float64 `json:"load_15,omitempty"`
+	UptimeSeconds    *int64   `json:"uptime_seconds,omitempty"`
+	BytesReceived    int64    `json:"bytes_received,omitempty"`
+	BytesSent        int64    `json:"bytes_sent,omitempty"`
 }
 
 func New(baseURL, apiKey string) (*Client, error) {
