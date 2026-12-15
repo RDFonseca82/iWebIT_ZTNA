@@ -116,7 +116,7 @@
       <Publish Dialog="ZtnaIdentityDlg" Control="Next" Event="NewDialog" Value="VerifyReadyDlg" Condition="IDSYNC" />
       <Publish Dialog="ZtnaIdentityDlg" Control="Next" Event="SpawnDialog" Value="ErrorDlg" Condition="NOT IDSYNC" />
       <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="ZtnaIdentityDlg" Condition="1" />
-      <Publish Dialog="ExitDialog" Control="Finish" Event="DoAction" Value="LaunchAgentAfterInstall" Order="1" Condition="NOT Installed" />
+      <Publish Dialog="ExitDialog" Control="Finish" Event="DoAction" Value="LaunchAgentAfterInstall" Order="1" Condition="NOT REMOVE~=&quot;ALL&quot;" />
       <Publish Dialog="ExitDialog" Control="Finish" Event="EndDialog" Value="Return" Order="999" Condition="1" />
     </UI>
     <UIRef Id="WixUI_InstallDir" />
