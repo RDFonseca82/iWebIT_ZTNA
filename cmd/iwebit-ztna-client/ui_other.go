@@ -66,3 +66,9 @@ func collectPasswordChange() (string, string, string, error) {
 	confirmation, err := readSecret("Confirmar nova password: ")
 	return current, next, confirmation, err
 }
+
+
+// prepareCompanyReconfiguration is implemented by the Windows desktop client.
+func prepareCompanyReconfiguration() error {
+	return nil
+}
