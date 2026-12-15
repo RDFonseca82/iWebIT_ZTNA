@@ -13,6 +13,7 @@ import (
 	"sync"
 
 	"github.com/RDFonseca82/iWebIT_ZTNA/internal/bootstrap"
+	"github.com/RDFonseca82/iWebIT_ZTNA/internal/controlplane"
 	"github.com/RDFonseca82/iWebIT_ZTNA/internal/tunnel"
 	"github.com/jchv/go-webview2"
 	"golang.org/x/sys/windows/registry"
@@ -200,6 +201,80 @@ func collectPasswordChange() (string, string, string, error) {
 
 // browserForm renders iWebIT's own HTML/CSS interface inside a WebView2 native
 // window. It does not start a web server or open the user's browser.
+
+func runAuthConsole(ctx context.Context, client *controlplane.UserClient, idSync string) (controlplane.UserSession, error) {
+	var empty controlplane.UserSession
+	if strings.EqualFold(os.Getenv("IWEBIT_ZTNA_WEBVIEW_UI"), "false") {
+		username, password, err := collectStartupCredentials(idSync)
+		if err != nil { return empty, err }
+		login, err := client.Login(ctx, username, password)
+		if err != nil { return empty, err }
+		if !login.MFARequired { return empty, errors.New("o Portal não exigiu MFA; o acesso por password isolada foi recusado") }
+		if login.Method == "sms" {
+			if err := client.RequestSMS(ctx, login.ChallengeToken); err != nil { return empty, err }
+		}
+		code, err := collectMFACode(login.Method)
+		if err != nil { return empty, err }
+		return client.VerifyMFA(ctx, login.ChallengeToken, strings.TrimSpace(code))
+	}
+	window := newWebWindow("iWebIT ZTNA — autenticação", 640, 540)
+	if window == nil { return empty, errors.New("WebView2 não está disponível. Defina IWEBIT_ZTNA_WEBVIEW_UI=false para usar o modo de compatibilidade.") }
+	defer window.Destroy()
+	type result struct { session controlplane.UserSession; err error }
+	completed := make(chan result, 1)
+	var completeOnce sync.Once
+	complete := func(value result) {
+		completeOnce.Do(func() {
+			completed <- value
+			window.Dispatch(func() { window.Terminate() })
+		})
+	}
+	setPage := func(stage, message string) { window.Dispatch(func() { window.SetHtml(authConsoleHTML(stage, message)) }) }
+	if err := window.Bind("submitLogin", func(username, password string) (bool, error) {
+		username, password = strings.TrimSpace(username), strings.TrimSpace(password)
+		if username == "" || password == "" { return false, errors.New("introduza o utilizador e a password") }
+		go func() {
+			login, err := client.Login(ctx, username, password)
+			if err != nil { setPage("login", err.Error()); return }
+			if !login.MFARequired { setPage("login", "O Portal não exigiu MFA; o acesso por password isolada foi recusado."); return }
+			if login.Method == "sms" {
+				if err := client.RequestSMS(ctx, login.ChallengeToken); err != nil { setPage("login", err.Error()); return }
+			}
+			_ = window.Bind("submitMFA", func(code string) (bool, error) {
+				code = strings.TrimSpace(code)
+				if code == "" { return false, errors.New("introduza o código MFA") }
+				go func() {
+					session, verifyErr := client.VerifyMFA(ctx, login.ChallengeToken, code)
+					if verifyErr != nil { setPage("mfa", verifyErr.Error()); return }
+					complete(result{session: session})
+				}()
+				return true, nil
+			})
+			setPage("mfa", "")
+		}()
+		return true, nil
+	}); err != nil { return empty, err }
+	if err := window.Bind("cancelConsole", func() error { complete(result{err: errors.New("a janela ZTNA foi fechada")}); return nil }); err != nil { return empty, err }
+	window.SetHtml(authConsoleHTML("login", ""))
+	window.Run()
+	select {
+	case value := <-completed: return value.session, value.err
+	default: return empty, errors.New("a janela ZTNA foi fechada")
+	}
+}
+
+func authConsoleHTML(stage, message string) string {
+	loginVisible := stage == "login"
+	title, description := "Iniciar sessão segura", "A autenticação e o MFA são tratados nesta mesma consola iWebIT ZTNA."
+	if !loginVisible { title, description = "Confirmar MFA", "Introduza o código MFA para concluir a sessão segura. Não feche esta janela." }
+	errorHTML := ""
+	if strings.TrimSpace(message) != "" { errorHTML = \`<div class="error">\` + html.EscapeString(message) + \`</div>\` }
+	if loginVisible {
+		return webPage("iWebIT ZTNA", fmt.Sprintf(\`<main class="dialog"><div class="brand"><span class="mark">i</span><span>iWebIT <b>ZTNA</b></span></div><div class="steps"><span class="active">1 Credenciais</span><span>2 MFA</span><span>3 Aplicações</span></div><h1>%s</h1><p>%s</p><form id="form"><label>Utilizador ZTNA</label><input id="username" autocomplete="username" required><label>Password</label><input id="password" type="password" autocomplete="current-password" required>%s<div id="busy" class="busy"></div><div class="actions"><button type="button" class="secondary" onclick="cancelConsole()">Cancelar</button><button id="submit" type="submit">Continuar</button></div></form></main><script>document.getElementById('form').addEventListener('submit',async e=>{e.preventDefault();const b=document.getElementById('submit');b.disabled=true;b.textContent='A validar…';document.getElementById('busy').textContent='A contactar o Portal…';try{await submitLogin(document.getElementById('username').value,document.getElementById('password').value)}catch(error){b.disabled=false;b.textContent='Continuar';document.getElementById('busy').textContent=error.message||'Verifique os dados.'}});</script>\`, title, description, errorHTML))
+	}
+	return webPage("iWebIT ZTNA", fmt.Sprintf(\`<main class="dialog"><div class="brand"><span class="mark">i</span><span>iWebIT <b>ZTNA</b></span></div><div class="steps"><span class="done">1 Credenciais</span><span class="active">2 MFA</span><span>3 Aplicações</span></div><h1>%s</h1><p>%s</p><form id="form"><label>Código MFA</label><input id="code" inputmode="numeric" autocomplete="one-time-code" autofocus required>%s<div id="busy" class="busy"></div><div class="actions"><button type="button" class="secondary" onclick="cancelConsole()">Cancelar</button><button id="submit" type="submit">Confirmar MFA</button></div></form></main><script>document.getElementById('form').addEventListener('submit',async e=>{e.preventDefault();const b=document.getElementById('submit');b.disabled=true;b.textContent='A validar…';document.getElementById('busy').textContent='A confirmar a sessão…';try{await submitMFA(document.getElementById('code').value)}catch(error){b.disabled=false;b.textContent='Confirmar MFA';document.getElementById('busy').textContent=error.message||'Código inválido.'}});</script>\`, title, description, errorHTML))
+}
+
 func browserForm(title, description string, fields []uiField) (map[string]string, error) {
 	// Use the branded WebView2 console by default. The native PowerShell dialog
 	// remains an explicit fallback for machines without a working WebView2 runtime.
@@ -346,7 +421,7 @@ func webDashboardHTML(gatewayName, endpointJSON string) string {
 }
 
 func webPage(title, body string) string {
-	return `<!doctype html><html lang="pt-PT"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'self' data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'"><title>` + html.EscapeString(title) + `</title><style>:root{color-scheme:dark;--navy:#071b35;--navy2:#0c294d;--blue:#1769e0;--light:#eaf2ff;--muted:#9fb6d5;--line:rgba(160,190,230,.16);--danger:#ff6b7a;--ok:#3ed598}*{box-sizing:border-box}body{margin:0;min-height:100vh;background:radial-gradient(circle at 92% 0,#1457ae 0,transparent 32%),linear-gradient(135deg,#06152a,#0a2544);font:15px 'Segoe UI',Arial,sans-serif;color:var(--light)}.dialog{max-width:510px;margin:0 auto;padding:38px 36px}.brand{display:flex;align-items:center;gap:10px;font-size:18px;font-weight:600;letter-spacing:.2px}.mark{display:grid;place-items:center;width:31px;height:31px;border-radius:11px;background:linear-gradient(145deg,#2f8cff,#0b4fae);font-size:23px;font-weight:800;box-shadow:0 8px 22px rgba(0,99,255,.28)}h1{font-size:28px;line-height:1.15;margin:31px 0 12px}h2{font-size:19px;margin:0}h3{font-size:17px;margin:0 0 5px}p{color:var(--muted);line-height:1.55;margin:0 0 25px}label{display:block;margin:18px 0 7px;color:#d4e3f7;font-weight:600}input{width:100%;border:1px solid var(--line);outline:0;border-radius:10px;padding:12px 13px;background:#06172d;color:#fff;font:16px 'Segoe UI'}input:focus{border-color:#4e9dff;box-shadow:0 0 0 3px rgba(65,143,255,.17)}button{border:0;border-radius:10px;padding:11px 17px;background:linear-gradient(135deg,#247cf5,#1460cc);color:white;font:600 14px 'Segoe UI';cursor:pointer;box-shadow:0 8px 18px rgba(0,78,192,.22)}button:hover{filter:brightness(1.08)}button:disabled{opacity:.6;cursor:wait}.actions{display:flex;justify-content:flex-end;gap:10px;margin-top:28px}.secondary{background:rgba(151,182,224,.13);box-shadow:none;border:1px solid var(--line)}.error{min-height:19px;color:var(--danger);margin-top:12px}.status{width:11px;height:11px;border-radius:100%;display:inline-block}.status.notice{background:#67a6ff;box-shadow:0 0 0 6px rgba(103,166,255,.15)}.status.danger{background:var(--danger);box-shadow:0 0 0 6px rgba(255,107,122,.16)}.status.success{background:var(--ok);box-shadow:0 0 0 7px rgba(62,213,152,.14);margin-top:10px}.app{max-width:900px;margin:auto;padding:28px 34px}header{display:flex;align-items:center;justify-content:space-between}.compact{padding:8px 13px}.hero{display:flex;gap:20px;padding:30px 0 27px;border-bottom:1px solid var(--line)}.hero h1{margin:5px 0 9px;font-size:29px}.hero p{margin:0}.eyebrow{font-size:11px;letter-spacing:1.5px;font-weight:700;color:#76b4ff}.section-title{display:flex;align-items:baseline;justify-content:space-between;margin:28px 0 15px}.section-title span,footer{font-size:13px;color:var(--muted)}.cards{display:grid;gap:12px}.card{display:flex;align-items:center;gap:16px;padding:17px;border:1px solid var(--line);border-radius:14px;background:linear-gradient(135deg,rgba(24,66,111,.68),rgba(7,28,54,.72))}.card-icon{display:grid;place-items:center;width:43px;height:43px;border-radius:12px;background:rgba(53,139,255,.17);color:#8fc1ff;font-size:23px}.card-body{flex:1}.card-body p{font-size:13px;margin:0 0 6px}.card code{font:12px Consolas,monospace;color:#b7d3fb}footer{padding:27px 0 0}.toast{position:fixed;right:24px;bottom:20px;opacity:0;transform:translateY(14px);padding:13px 16px;border-radius:10px;background:#123a68;border:1px solid var(--line);transition:.2s}.toast.show{opacity:1;transform:none}.toast.error{background:#62263a}@media(max-width:650px){.dialog,.app{padding:24px}.section-title{display:block}.section-title span{display:block;margin-top:6px}.card{align-items:flex-start;flex-wrap:wrap}.card button{width:100%}}</style></head><body>` + body + `</body></html>`
+	return `<!doctype html><html lang="pt-PT"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'self' data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'"><title>` + html.EscapeString(title) + `</title><style>:root{color-scheme:dark;--navy:#071b35;--navy2:#0c294d;--blue:#1769e0;--light:#eaf2ff;--muted:#9fb6d5;--line:rgba(160,190,230,.16);--danger:#ff6b7a;--ok:#3ed598}*{box-sizing:border-box}body{margin:0;min-height:100vh;background:radial-gradient(circle at 92% 0,#1457ae 0,transparent 32%),linear-gradient(135deg,#06152a,#0a2544);font:15px 'Segoe UI',Arial,sans-serif;color:var(--light)}.dialog{max-width:510px;margin:0 auto;padding:38px 36px}.brand{display:flex;align-items:center;gap:10px;font-size:18px;font-weight:600;letter-spacing:.2px}.mark{display:grid;place-items:center;width:31px;height:31px;border-radius:11px;background:linear-gradient(145deg,#2f8cff,#0b4fae);font-size:23px;font-weight:800;box-shadow:0 8px 22px rgba(0,99,255,.28)}h1{font-size:28px;line-height:1.15;margin:31px 0 12px} .steps{display:flex;gap:8px;margin-top:24px}.steps span{font-size:11px;color:var(--muted);padding:6px 9px;border-radius:20px;background:rgba(151,182,224,.10)}.steps .active{color:#fff;background:#1769e0}.steps .done{color:#9ff0cf;background:rgba(62,213,152,.18)}.busy{min-height:20px;color:var(--muted);margin-top:13px;font-size:13px}h2{font-size:19px;margin:0}h3{font-size:17px;margin:0 0 5px}p{color:var(--muted);line-height:1.55;margin:0 0 25px}label{display:block;margin:18px 0 7px;color:#d4e3f7;font-weight:600}input{width:100%;border:1px solid var(--line);outline:0;border-radius:10px;padding:12px 13px;background:#06172d;color:#fff;font:16px 'Segoe UI'}input:focus{border-color:#4e9dff;box-shadow:0 0 0 3px rgba(65,143,255,.17)}button{border:0;border-radius:10px;padding:11px 17px;background:linear-gradient(135deg,#247cf5,#1460cc);color:white;font:600 14px 'Segoe UI';cursor:pointer;box-shadow:0 8px 18px rgba(0,78,192,.22)}button:hover{filter:brightness(1.08)}button:disabled{opacity:.6;cursor:wait}.actions{display:flex;justify-content:flex-end;gap:10px;margin-top:28px}.secondary{background:rgba(151,182,224,.13);box-shadow:none;border:1px solid var(--line)}.error{min-height:19px;color:var(--danger);margin-top:12px}.status{width:11px;height:11px;border-radius:100%;display:inline-block}.status.notice{background:#67a6ff;box-shadow:0 0 0 6px rgba(103,166,255,.15)}.status.danger{background:var(--danger);box-shadow:0 0 0 6px rgba(255,107,122,.16)}.status.success{background:var(--ok);box-shadow:0 0 0 7px rgba(62,213,152,.14);margin-top:10px}.app{max-width:900px;margin:auto;padding:28px 34px}header{display:flex;align-items:center;justify-content:space-between}.compact{padding:8px 13px}.hero{display:flex;gap:20px;padding:30px 0 27px;border-bottom:1px solid var(--line)}.hero h1{margin:5px 0 9px;font-size:29px}.hero p{margin:0}.eyebrow{font-size:11px;letter-spacing:1.5px;font-weight:700;color:#76b4ff}.section-title{display:flex;align-items:baseline;justify-content:space-between;margin:28px 0 15px}.section-title span,footer{font-size:13px;color:var(--muted)}.cards{display:grid;gap:12px}.card{display:flex;align-items:center;gap:16px;padding:17px;border:1px solid var(--line);border-radius:14px;background:linear-gradient(135deg,rgba(24,66,111,.68),rgba(7,28,54,.72))}.card-icon{display:grid;place-items:center;width:43px;height:43px;border-radius:12px;background:rgba(53,139,255,.17);color:#8fc1ff;font-size:23px}.card-body{flex:1}.card-body p{font-size:13px;margin:0 0 6px}.card code{font:12px Consolas,monospace;color:#b7d3fb}footer{padding:27px 0 0}.toast{position:fixed;right:24px;bottom:20px;opacity:0;transform:translateY(14px);padding:13px 16px;border-radius:10px;background:#123a68;border:1px solid var(--line);transition:.2s}.toast.show{opacity:1;transform:none}.toast.error{background:#62263a}@media(max-width:650px){.dialog,.app{padding:24px}.section-title{display:block}.section-title span{display:block;margin-top:6px}.card{align-items:flex-start;flex-wrap:wrap}.card button{width:100%}}</style></head><body>` + body + `</body></html>`
 }
 
 // legacyBrowserForm remains only as a fallback for a Windows installation
