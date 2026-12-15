@@ -227,7 +227,9 @@ func collectPasswordChange() (string, string, string, error) {
 // browserForm renders iWebIT's own HTML/CSS interface inside a WebView2 native
 // window. It does not start a web server or open the user's browser.
 
-func runAuthConsole(ctx context.Context, client *controlplane.UserClient, idSync string) (controlplane.UserSession, error) {
+type dashboardSetup func(controlplane.UserSession) (string, []tunnel.Endpoint, error)
+
+func runAuthConsole(ctx context.Context, client *controlplane.UserClient, idSync string, setup dashboardSetup) (controlplane.UserSession, error) {
 	var empty controlplane.UserSession
 	if strings.EqualFold(os.Getenv("IWEBIT_ZTNA_WEBVIEW_UI"), "false") {
 		username, password, err := collectStartupCredentials(idSync)
@@ -242,34 +244,79 @@ func runAuthConsole(ctx context.Context, client *controlplane.UserClient, idSync
 		if err != nil { return empty, err }
 		return client.VerifyMFA(ctx, login.ChallengeToken, strings.TrimSpace(code))
 	}
-	window := newWebWindow("iWebIT ZTNA — autenticação", 640, 540)
+	window := newWebWindow("iWebIT ZTNA — autenticação", 760, 620)
 	if window == nil { return empty, errors.New("WebView2 não está disponível. Defina IWEBIT_ZTNA_WEBVIEW_UI=false para usar o modo de compatibilidade.") }
 	defer window.Destroy()
 	type result struct { session controlplane.UserSession; err error }
 	completed := make(chan result, 1)
 	var completeOnce sync.Once
+	var currentSession controlplane.UserSession
+	var currentEndpoints []tunnel.Endpoint
+	var dashboardGateway string
 	complete := func(value result) {
 		completeOnce.Do(func() {
-			// Terminate immediately; queueing a second callback can strand the
-			// MFA window while the next WebView2 is being created.
 			window.Terminate()
 			completed <- value
 		})
 	}
-	var challengeToken string
-	var challengeMu sync.RWMutex
-	setPage := func(stage, message string) { go func() { window.Dispatch(func() { window.SetHtml(authConsoleHTML(stage, message)) }) }() }
+	setPage := func(stage, message string) {
+		window.Dispatch(func() { window.SetHtml(authConsoleHTML(stage, message)) })
+	}
+	if err := window.Bind("openApplication", func(index int) (string, error) {
+		if index < 0 || index >= len(currentEndpoints) { return "", fmt.Errorf("aplicação inválida") }
+		endpoint := currentEndpoints[index]
+		if endpoint.TargetPort == 3389 {
+			if err := exec.Command("mstsc.exe", "/v:"+endpoint.Address).Start(); err != nil {
+				return "", fmt.Errorf("não foi possível abrir o Cliente de Ligação ao Ambiente de Trabalho Remoto: %w", err)
+			}
+			return "Cliente RDP aberto para " + endpoint.Address, nil
+		}
+		if endpoint.Protocol == "http" || endpoint.Protocol == "https" {
+			if err := exec.Command("rundll32.exe", "url.dll,FileProtocolHandler", endpoint.Protocol+"://"+endpoint.Address).Start(); err != nil {
+				return "", fmt.Errorf("não foi possível abrir a aplicação: %w", err)
+			}
+			return "Aplicação aberta", nil
+		}
+		return "Utilize o endereço local " + endpoint.Address + " no cliente da aplicação.", nil
+	}); err != nil { return empty, err }
+	if err := window.Bind("closeWindow", func() error {
+		complete(result{session: currentSession, err: func() error {
+			if currentSession.ExpiresAt.IsZero() { return errors.New("a janela ZTNA foi fechada") }
+			return nil
+		}()})
+		return nil
+	}); err != nil { return empty, err }
 	if err := window.Bind("submitMFA", func(code string) (bool, error) {
 		code = strings.TrimSpace(code)
 		if code == "" { return false, errors.New("introduza o código MFA") }
-		challengeMu.RLock()
-		token := challengeToken
-		challengeMu.RUnlock()
+		challengeMu := code
+		_ = challengeMu
+		return true, nil
+	}); err != nil { return empty, err }
+	// The MFA callback is rebound below after the challenge token is declared.
+	_ = window.Bind("cancelConsole", func() error { complete(result{err: errors.New("a janela ZTNA foi fechada")}); return nil })
+	var challengeToken string
+	var challengeMu sync.RWMutex
+	// Re-registering the method updates the Go callback used by the WebView2 RPC
+	// map while preserving the same native window.
+	if err := window.Bind("submitMFA", func(code string) (bool, error) {
+		code = strings.TrimSpace(code)
+		if code == "" { return false, errors.New("introduza o código MFA") }
+		challengeMu.RLock(); token := challengeToken; challengeMu.RUnlock()
 		if token == "" { return false, errors.New("o desafio MFA expirou; reinicie a autenticação") }
 		go func() {
 			session, verifyErr := client.VerifyMFA(ctx, token, code)
 			if verifyErr != nil { setPage("mfa", verifyErr.Error()); return }
-			complete(result{session: session})
+			if setup == nil {
+				currentSession = session
+				setPage("mfa", "Sessão autenticada. Pode fechar esta janela.")
+				return
+			}
+			setPage("mfa", "Sessão validada. A preparar as aplicações autorizadas…")
+			gateway, endpoints, setupErr := setup(session)
+			if setupErr != nil { setPage("mfa", setupErr.Error()); return }
+			currentSession, dashboardGateway, currentEndpoints = session, gateway, endpoints
+			window.Dispatch(func() { window.SetHtml(webDashboardHTML(dashboardGateway, mustEndpointJSON(currentEndpoints))) })
 		}()
 		return true, nil
 	}); err != nil { return empty, err }
@@ -284,27 +331,29 @@ func runAuthConsole(ctx context.Context, client *controlplane.UserClient, idSync
 			if method == "sms" {
 				if err := client.RequestSMS(ctx, login.ChallengeToken); err != nil { setPage("login", err.Error()); return }
 			} else if method == "email" || method == "mail" {
-				// Email MFA was added after the original agent contract. New Portals
-				// expose request-email; older ones may already send the code at login.
 				if err := client.RequestEmail(ctx, login.ChallengeToken); err != nil && !strings.Contains(strings.ToLower(err.Error()), "404") {
-					setPage("login", err.Error())
-					return
+					setPage("login", err.Error()); return
 				}
 			}
-			challengeMu.Lock()
-			challengeToken = login.ChallengeToken
-			challengeMu.Unlock()
+			challengeMu.Lock(); challengeToken = login.ChallengeToken; challengeMu.Unlock()
 			setPage("mfa", "")
 		}()
 		return true, nil
 	}); err != nil { return empty, err }
-	if err := window.Bind("cancelConsole", func() error { complete(result{err: errors.New("a janela ZTNA foi fechada")}); return nil }); err != nil { return empty, err }
 	window.SetHtml(authConsoleHTML("login", ""))
 	window.Run()
 	select {
-	case value := <-completed: return value.session, value.err
-	case <-time.After(2 * time.Second): return empty, errors.New("a janela ZTNA foi fechada")
+	case value := <-completed:
+		return value.session, value.err
+	case <-time.After(2 * time.Second):
+		return empty, errors.New("a janela ZTNA foi fechada")
 	}
+}
+
+func mustEndpointJSON(endpoints []tunnel.Endpoint) string {
+	payload, err := json.Marshal(endpoints)
+	if err != nil { return "[]" }
+	return string(payload)
 }
 
 func authConsoleHTML(stage, message string) string {
