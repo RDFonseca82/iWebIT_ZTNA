@@ -78,6 +78,7 @@ func StartClient(ctx context.Context, applications []map[string]any, ticket func
 		cancel:   cancel,
 	}
 	endpoints := make([]Endpoint, 0, len(applications))
+	probeErrors := make([]string, 0)
 
 	for _, application := range applications {
 		id, ok := number(application["IdZtnaApplication"])
@@ -93,8 +94,10 @@ func StartClient(ctx context.Context, applications []map[string]any, ticket func
 		endpoint := Endpoint{ApplicationID: id, Name: name, Protocol: strings.ToLower(protocol), TargetPort: port}
 
 		if err := probeClient(clientContext, endpoint, ticket); err != nil {
-			manager.Close()
-			return nil, nil, fmt.Errorf("%s: %w", displayName(endpoint), err)
+			// One unavailable private target must not tear down the authenticated
+			// session or hide other working applications.
+			probeErrors = append(probeErrors, fmt.Sprintf("%s: %v", displayName(endpoint), err))
+			continue
 		}
 
 		listener, err := net.Listen("tcp", "127.0.0.1:0")
@@ -110,6 +113,9 @@ func StartClient(ctx context.Context, applications []map[string]any, ticket func
 
 	if len(endpoints) == 0 {
 		manager.Close()
+		if len(probeErrors) > 0 {
+			return nil, nil, fmt.Errorf("nenhuma aplicação ficou disponível: %s", strings.Join(probeErrors, "; "))
+		}
 		return nil, nil, fmt.Errorf("não existem aplicações TCP, HTTP ou HTTPS autorizadas")
 	}
 	return manager, endpoints, nil
