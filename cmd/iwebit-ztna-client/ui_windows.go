@@ -175,6 +175,13 @@ func collectPasswordChange() (string, string, string, error) {
 // browserForm renders iWebIT's own HTML/CSS interface inside a WebView2 native
 // window. It does not start a web server or open the user's browser.
 func browserForm(title, description string, fields []uiField) (map[string]string, error) {
+	// WebView2 has shown intermittent input hangs on some customer machines.
+	// The native Windows dialog is the stable default. WebView remains opt-in
+	// for controlled validation without affecting production enrollment/MFA.
+	if !strings.EqualFold(os.Getenv("IWEBIT_ZTNA_WEBVIEW_UI"), "true") {
+		return legacyBrowserForm(title, description, fields)
+	}
+
 	type result struct {
 		values map[string]string
 		err    error
@@ -369,7 +376,20 @@ func showNativeError(title, message string) {
 }
 
 func showNativeMessage(title, message, icon string) {
-	showWebMessage(title, message, icon)
+	if strings.EqualFold(os.Getenv("IWEBIT_ZTNA_WEBVIEW_UI"), "true") {
+		showWebMessage(title, message, icon)
+		return
+	}
+	quote := func(value string) string { return strings.ReplaceAll(value, "'", "''") }
+	messageBoxIcon := "Information"
+	if strings.EqualFold(icon, "Error") {
+		messageBoxIcon = "Error"
+	}
+	script := "Add-Type -AssemblyName System.Windows.Forms; " +
+		"[void][System.Windows.Forms.MessageBox]::Show('" + quote(message) + "', '" +
+		quote(title) + "', [System.Windows.Forms.MessageBoxButtons]::OK, " +
+		"[System.Windows.Forms.MessageBoxIcon]::" + messageBoxIcon + ")"
+	_ = exec.Command("powershell.exe", "-NoProfile", "-WindowStyle", "Hidden", "-Command", script).Run()
 }
 
 func nativeWindowsFormScript(title, description string, fields []uiField) string {
