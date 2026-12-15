@@ -303,7 +303,7 @@ func showConnectionDashboard(gatewayName string, endpoints []tunnel.Endpoint) {
 		}
 		return "Utilize o endereço local " + endpoint.Address + " no cliente da aplicação.", nil
 	})
-	_ = window.Bind("closeWindow", func() error { window.Terminate(); return nil })
+	_ = window.Bind("closeWindow", func() error { window.Dispatch(func() { window.Terminate() }); return nil })
 	endpointJSON, _ := json.Marshal(endpoints)
 	window.SetHtml(webDashboardHTML(gatewayName, string(endpointJSON)))
 	window.Run()
