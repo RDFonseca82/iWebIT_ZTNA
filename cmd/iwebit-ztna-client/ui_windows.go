@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/RDFonseca82/iWebIT_ZTNA/internal/bootstrap"
 	"github.com/RDFonseca82/iWebIT_ZTNA/internal/tunnel"
 	"github.com/jchv/go-webview2"
 	"golang.org/x/sys/windows/registry"
@@ -32,6 +33,12 @@ func configuredIdSync() string {
 		key, err := registry.OpenKey(root, `SOFTWARE\iWebIT\ZTNA`, registry.QUERY_VALUE)
 		if err != nil {
 			continue
+		}
+		if root == registry.CURRENT_USER {
+			if reset, _, resetErr := key.GetIntegerValue("RequireIdSync"); resetErr == nil && reset == 1 {
+				_ = key.Close()
+				return ""
+			}
 		}
 		value, _, valueErr := key.GetStringValue("IdSync")
 		_ = key.Close()
@@ -98,8 +105,27 @@ func ensureConfiguredIdSync() (string, error) {
 	if err := key.SetStringValue("IdSync", idSync); err != nil {
 		return "", fmt.Errorf("não foi possível guardar o IdSync para este utilizador: %w", err)
 	}
+	_ = key.DeleteValue("RequireIdSync")
 	_ = os.Setenv("IWEBIT_ZTNA_ID_SYNC", idSync)
 	return idSync, nil
+}
+
+// prepareCompanyReconfiguration deliberately removes only the current user's
+// configuration. It never modifies another Windows user's ZTNA enrollment.
+func prepareCompanyReconfiguration() error {
+	if err := bootstrap.ClearLocalState(); err != nil {
+		return err
+	}
+	key, _, err := registry.CreateKey(registry.CURRENT_USER, `SOFTWARE\iWebIT\ZTNA`, registry.SET_VALUE)
+	if err != nil {
+		return fmt.Errorf("não foi possível preparar a nova empresa: %w", err)
+	}
+	defer key.Close()
+	if err := key.SetDWordValue("RequireIdSync", 1); err != nil {
+		return fmt.Errorf("não foi possível preparar a nova empresa: %w", err)
+	}
+	_ = os.Unsetenv("IWEBIT_ZTNA_ID_SYNC")
+	return nil
 }
 
 func collectStartupCredentials(idSync string) (string, string, error) {
