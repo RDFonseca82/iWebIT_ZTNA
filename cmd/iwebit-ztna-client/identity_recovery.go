@@ -28,7 +28,13 @@ func recoverDeletedEnrollment(ctx context.Context, baseURL, agentKey, agentSecre
 	}
 
 	message := strings.ToLower(err.Error())
-	if !strings.Contains(message, "portal returned 401") && !strings.Contains(message, "portal returned 404") {
+	// The Portal deliberately replies 403 agent_identity_invalid after an
+	// administrator permanently deletes the computer. Treat that response like
+	// 401/404, but never reset enrollment for unrelated authorization errors.
+	identityWasDeleted := strings.Contains(message, "portal returned 401") ||
+		strings.Contains(message, "portal returned 404") ||
+		(strings.Contains(message, "portal returned 403") && strings.Contains(message, "agent_identity_invalid"))
+	if !identityWasDeleted {
 		return agentKey, agentSecret
 	}
 
