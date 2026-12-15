@@ -175,6 +175,8 @@ func collectMFACode(method string) (string, error) {
 	message := "Introduza o código do Google Authenticator."
 	if method == "sms" {
 		message = "Introduza o código recebido por SMS."
+	} else if strings.EqualFold(method, "email") || strings.EqualFold(method, "mail") {
+		message = "Introduza o código enviado para o seu endereço de e-mail."
 	}
 	values, err := browserForm("Autenticação multifator ZTNA", message, []uiField{
 		{Name: "code", Label: "Código MFA", Type: "text"},
@@ -255,8 +257,16 @@ func runAuthConsole(ctx context.Context, client *controlplane.UserClient, idSync
 			login, err := client.Login(ctx, username, password)
 			if err != nil { setPage("login", err.Error()); return }
 			if !login.MFARequired { setPage("login", "O Portal não exigiu MFA; o acesso por password isolada foi recusado."); return }
-			if login.Method == "sms" {
+			method := strings.ToLower(strings.TrimSpace(login.Method))
+			if method == "sms" {
 				if err := client.RequestSMS(ctx, login.ChallengeToken); err != nil { setPage("login", err.Error()); return }
+			} else if method == "email" || method == "mail" {
+				// Email MFA was added after the original agent contract. New Portals
+				// expose request-email; older ones may already send the code at login.
+				if err := client.RequestEmail(ctx, login.ChallengeToken); err != nil && !strings.Contains(strings.ToLower(err.Error()), "404") {
+					setPage("login", err.Error())
+					return
+				}
 			}
 			challengeMu.Lock()
 			challengeToken = login.ChallengeToken
