@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"github.com/RDFonseca82/iWebIT_ZTNA/internal/tunnel"
 	"github.com/jchv/go-webview2"
@@ -186,21 +187,28 @@ func browserForm(title, description string, fields []uiField) (map[string]string
 	defer window.Destroy()
 
 	completed := make(chan result, 1)
+	var completeOnce sync.Once
+	complete := func(output result) {
+		completeOnce.Do(func() {
+			completed <- output
+			// Bind callbacks run on a WebView/COM thread. Terminate uses the
+			// Win32 message queue, so it must be dispatched to the UI thread.
+			window.Dispatch(func() { window.Terminate() })
+		})
+	}
 	if err := window.Bind("submitForm", func(values map[string]string) (bool, error) {
 		for _, field := range fields {
 			if strings.TrimSpace(values[field.Name]) == "" {
 				return false, fmt.Errorf("preencha o campo %s", field.Label)
 			}
 		}
-		completed <- result{values: values}
-		window.Terminate()
+		complete(result{values: values})
 		return true, nil
 	}); err != nil {
 		return nil, err
 	}
 	if err := window.Bind("cancelForm", func() error {
-		completed <- result{err: fmt.Errorf("a janela ZTNA foi fechada")}
-		window.Terminate()
+		complete(result{err: fmt.Errorf("a janela ZTNA foi fechada")})
 		return nil
 	}); err != nil {
 		return nil, err
@@ -256,7 +264,7 @@ func showWebMessage(title, message, icon string) {
 		return
 	}
 	defer window.Destroy()
-	_ = window.Bind("closeWindow", func() error { window.Terminate(); return nil })
+	_ = window.Bind("closeWindow", func() error { window.Dispatch(func() { window.Terminate() }); return nil })
 	severity := "notice"
 	if strings.EqualFold(icon, "Error") {
 		severity = "danger"
