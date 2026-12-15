@@ -34,6 +34,8 @@ func main() {
 		return
 	}
 	defer release()
+	closeLog := configureRuntimeLogger()
+	defer closeLog()
 
 	baseURL := "https://agent.iwebit.app/"
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -198,7 +200,14 @@ func main() {
 			go showNativeError("Sessão iniciada, mas sem configuração", "A autenticação foi aceite, mas ainda não foi possível obter as aplicações autorizadas. Tente novamente dentro de momentos.")
 			return
 		}
-		config, _ := client.Config(ctx)
+		config, configErr := client.Config(ctx)
+		if configErr != nil {
+			sessionActive = false
+			_ = client.Logout(context.Background())
+			states <- tray.State{Mode: tray.Disconnected, Message: "A sessão foi autenticada, mas a configuração ZTNA deixou de estar disponível.", LoginAvailable: true}
+			go showNativeError("Configuração ZTNA indisponível", "Não foi possível confirmar as aplicações autorizadas. Tente novamente dentro de momentos.")
+			return
+		}
 		if activeTunnels != nil {
 			activeTunnels.Close()
 			activeTunnels = nil
@@ -219,10 +228,30 @@ func main() {
 			}
 			activeEndpoints = nil
 			states <- tray.State{Mode: tray.Disconnected, Message: "Não foi possível criar os túneis ZTNA autorizados.", LoginAvailable: true}
-			go showNativeError("Não foi possível criar o túnel", "A sessão foi terminada por segurança. Confirme se existem aplicações autorizadas e uma gateway ativa no Portal.")
+			message := "A sessão foi terminada por segurança. "
+			if tunnelErr != nil {
+				message += tunnelErr.Error()
+			} else {
+				message += "Não existem aplicações compatíveis autorizadas."
+			}
+			go showNativeError("Não foi possível criar o túnel", message)
 			return
 		}
 		activeEndpoints = endpoints
+		watchTunnels := activeTunnels
+		go func() {
+			for {
+				select {
+				case failure := <-watchTunnels.Failures():
+					message := fmt.Sprintf("%s: %v", failure.Endpoint.Name, failure.Err)
+					record("error", "agent.tunnel_connection_failed", message)
+					states <- tray.State{Mode: tray.Disconnected, Message: "Falhou a ligação à aplicação " + failure.Endpoint.Name + ".", LoginAvailable: true}
+					showNativeError("Ligação ZTNA interrompida", message)
+				case <-watchTunnels.Done():
+					return
+				}
+			}
+		}()
 		for _, endpoint := range endpoints {
 			log.Printf("ZTNA local tunnel %s (%s) available at %s", endpoint.Name, endpoint.Protocol, endpoint.Address)
 		}
@@ -338,6 +367,9 @@ func applyConfiguration(ctx context.Context, client *controlplane.UserClient, up
 		return err
 	}
 	log.Printf("Portal revision=%d permitted_applications=%d relay=%s", config.Revision, len(config.Applications), config.RelayURL)
+	if strings.TrimSpace(config.RelayURL) == "" {
+		return errors.New("o relay ZTNA não está configurado para esta gateway; o administrador deve definir ZTNA_RELAY_URL no Portal")
+	}
 	if config.AutoUpdateEnabled && !*updateStarted {
 		*updateStarted = true
 		go updates.New(updates.Config{
@@ -349,6 +381,24 @@ func applyConfiguration(ctx context.Context, client *controlplane.UserClient, up
 		}).RunWindowsClient(ctx)
 	}
 	return nil
+}
+
+func configureRuntimeLogger() func() {
+	directory, err := os.UserConfigDir()
+	if err != nil {
+		return func() {}
+	}
+	directory = filepath.Join(directory, "iWebIT", "ZTNA")
+	if err := os.MkdirAll(directory, 0700); err != nil {
+		return func() {}
+	}
+	file, err := os.OpenFile(filepath.Join(directory, "agent.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
+	if err != nil {
+		return func() {}
+	}
+	log.SetOutput(file)
+	log.SetFlags(log.LstdFlags | log.LUTC)
+	return func() { _ = file.Close() }
 }
 
 func changePasswordFlow(ctx context.Context, client *controlplane.UserClient) error {

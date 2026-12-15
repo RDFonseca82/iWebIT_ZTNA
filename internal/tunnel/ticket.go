@@ -13,18 +13,18 @@ import (
 // Ticket is signed by the Portal and verified only by ztna.iwebit.app.  A
 // gateway and client may read their claims but cannot mint or extend them.
 type Ticket struct {
-	Version      int    `json:"v"`
-	Role         string `json:"role"`
-	ConnectorKey string `json:"connector_key"`
-	ApplicationID int   `json:"application_id,omitempty"`
-	Hostname     string `json:"hostname,omitempty"`
-	Port         int    `json:"port,omitempty"`
-	Protocol     string `json:"protocol,omitempty"`
-	SessionID    int    `json:"session_id,omitempty"`
-	Subject      string `json:"subject,omitempty"`
-	IssuedAt     int64  `json:"iat"`
-	ExpiresAt    int64  `json:"exp"`
-	ID           string `json:"jti"`
+	Version       int    `json:"v"`
+	Role          string `json:"role"`
+	ConnectorKey  string `json:"connector_key"`
+	ApplicationID int    `json:"application_id,omitempty"`
+	Hostname      string `json:"hostname,omitempty"`
+	Port          int    `json:"port,omitempty"`
+	Protocol      string `json:"protocol,omitempty"`
+	SessionID     int    `json:"session_id,omitempty"`
+	Subject       string `json:"subject,omitempty"`
+	IssuedAt      int64  `json:"iat"`
+	ExpiresAt     int64  `json:"exp"`
+	ID            string `json:"jti"`
 }
 
 func VerifyTicket(encoded, signingKey string, now time.Time) (Ticket, error) {

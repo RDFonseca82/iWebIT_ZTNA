@@ -187,6 +187,12 @@ func browserForm(title, description string, fields []uiField) (map[string]string
 	}
 	scriptPath := script.Name()
 	defer os.Remove(scriptPath)
+	// Windows PowerShell 5.1 treats a script without a BOM as ANSI.  Emit a
+	// UTF-8 BOM so all Portuguese labels retain their accents.
+	if _, err := script.Write([]byte{0xef, 0xbb, 0xbf}); err != nil {
+		_ = script.Close()
+		return nil, err
+	}
 	if _, err := script.WriteString(nativeWindowsFormScript(title, description, fields)); err != nil {
 		_ = script.Close()
 		return nil, err
@@ -277,6 +283,10 @@ func showConnectionDashboard(gatewayName string, endpoints []tunnel.Endpoint) {
 	}
 	scriptPath := script.Name()
 	defer os.Remove(scriptPath)
+	if _, err := script.Write([]byte{0xef, 0xbb, 0xbf}); err != nil {
+		_ = script.Close()
+		return
+	}
 	if _, err := script.WriteString(nativeDashboardScript(gatewayName, quote(string(data)))); err != nil {
 		_ = script.Close()
 		return
@@ -351,6 +361,7 @@ $open.Add_Click({
   if ($list.SelectedItems.Count -ne 1) { [System.Windows.Forms.MessageBox]::Show('Selecione uma aplicação.', 'iWebIT ZTNA'); return }
   $app = $list.SelectedItems[0].Tag
   if ($app.Protocol -eq 'http' -or $app.Protocol -eq 'https') { Start-Process ($app.Protocol + '://' + $app.Address); return }
+  if ([int]$app.TargetPort -eq 3389) { Start-Process 'mstsc.exe' -ArgumentList ('/v:' + $app.Address); return }
   [System.Windows.Forms.Clipboard]::SetText([string]$app.Address)
   [System.Windows.Forms.MessageBox]::Show('Endereço copiado: ' + $app.Address + [Environment]::NewLine + 'Abra o cliente adequado. Para RDP execute: mstsc /v:' + $app.Address, 'iWebIT ZTNA')
 })

@@ -90,8 +90,6 @@ func (b *Buffer) FlushLimited(ctx context.Context, max int, maxBytes int, send f
 	if err != nil {
 		return err
 	}
-	defer file.Close()
-
 	var events []Event
 	scanner := bufio.NewScanner(file)
 	scanner.Buffer(make([]byte, 4096), 256*1024)
@@ -107,6 +105,12 @@ func (b *Buffer) FlushLimited(ctx context.Context, max int, maxBytes int, send f
 		}
 	}
 	if err := scanner.Err(); err != nil {
+		_ = file.Close()
+		return err
+	}
+	// Windows does not allow a file to be renamed or removed while this
+	// process still has a handle open.  Close it before compacting the queue.
+	if err := file.Close(); err != nil {
 		return err
 	}
 	if len(events) == 0 {

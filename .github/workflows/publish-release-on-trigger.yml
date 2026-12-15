@@ -77,7 +77,9 @@ jobs:
           $env:CGO_ENABLED = "0"
           $productVersion = $env:VERSION.TrimStart("v")
           New-Item -ItemType Directory -Force -Path dist | Out-Null
-          go build -trimpath -ldflags "-s -w -X main.version=$env:VERSION" -o dist/iwebit-ztna-client.exe ./cmd/iwebit-ztna-client
+          # The client is a desktop product.  Use the Windows GUI subsystem so
+          # an interactive install never leaves a technical CMD window open.
+          go build -trimpath -ldflags "-s -w -H windowsgui -X main.version=$env:VERSION" -o dist/iwebit-ztna-client.exe ./cmd/iwebit-ztna-client
           dotnet tool install --global wix --version 4.0.6
           wix extension add -g WixToolset.UI.wixext/4.0.6
           $msiName = "iwebit-ztna_windows_amd64_$($env:VERSION).msi"
