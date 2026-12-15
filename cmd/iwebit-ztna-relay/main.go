@@ -13,8 +13,10 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
+	"github.com/RDFonseca82/iWebIT_ZTNA/internal/hostmetrics"
 	"github.com/RDFonseca82/iWebIT_ZTNA/internal/logbuffer"
 	"github.com/RDFonseca82/iWebIT_ZTNA/internal/relaytelemetry"
 	"github.com/RDFonseca82/iWebIT_ZTNA/internal/tunnel"
@@ -35,7 +37,17 @@ type gateway struct {
 	mu sync.Mutex
 }
 type bridge struct { id string; client *websocket.Conn; clientWrite sync.Mutex; ready chan error }
-type relay struct { key string; mu sync.Mutex; gateways map[string]*gateway; used map[string]int64; upgrader websocket.Upgrader; startedAt time.Time }
+type relay struct {
+	key string
+	mu sync.Mutex
+	gateways map[string]*gateway
+	used map[string]int64
+	upgrader websocket.Upgrader
+	startedAt time.Time
+	host hostmetrics.Sampler
+	bytesReceived atomic.Int64
+	bytesSent atomic.Int64
+}
 
 func main() {
 	if len(os.Args) == 2 && os.Args[1] == "--update" {
@@ -72,7 +84,18 @@ func (r *relay) telemetryLoop(ctx context.Context, client *relaytelemetry.Client
 	ticker:=time.NewTicker(time.Minute); defer ticker.Stop(); lastFlush:=time.Time{}
 	for {
 		gateways, clients:=r.connections()
-		if err:=client.Status(ctx, relaytelemetry.Status{Name:envOrDefault("IWEBIT_ZTNA_RELAY_NAME", "ztna.iwebit.app"),Version:version,StartedAt:r.startedAt,ActiveGateways:gateways,ActiveClients:clients,QueuedEvents:logs.Pending(10000)});err!=nil { log.Printf("relay telemetry status failed: %v",err) }
+		metrics := r.host.Sample()
+		status := relaytelemetry.Status{
+			Name: envOrDefault("IWEBIT_ZTNA_RELAY_NAME", "ztna.iwebit.app"), Version: version,
+			StartedAt: r.startedAt, ActiveGateways: gateways, ActiveClients: clients,
+			ActiveTunnels: clients, QueuedEvents: logs.Pending(10000),
+			CPUPercent: metrics.CPUPercent, MemoryUsedBytes: metrics.MemoryUsedBytes,
+			MemoryTotalBytes: metrics.MemoryTotalBytes, DiskUsedBytes: metrics.DiskUsedBytes,
+			DiskTotalBytes: metrics.DiskTotalBytes, Load1: metrics.Load1, Load5: metrics.Load5,
+			Load15: metrics.Load15, UptimeSeconds: metrics.UptimeSeconds,
+			BytesReceived: r.bytesReceived.Load(), BytesSent: r.bytesSent.Load(),
+		}
+		if err:=client.Status(ctx, status);err!=nil { log.Printf("relay telemetry status failed: %v",err) }
 		if lastFlush.IsZero() || time.Since(lastFlush)>=5*time.Minute { if err:=logs.FlushLimited(ctx,50,64*1024,client.Logs);err!=nil{log.Printf("relay telemetry batch failed: %v",err)}else{lastFlush=time.Now()} }
 		select { case <-ctx.Done(): return; case <-ticker.C: }
 	}
@@ -99,7 +122,7 @@ func (r *relay) gatewayHandler(w http.ResponseWriter, req *http.Request) {
 	g := &gateway{connector:ticket.ConnectorKey, conn:conn, streams:map[string]*bridge{}}
 	r.mu.Lock(); previous:=r.gateways[g.connector]; r.gateways[g.connector]=g; r.mu.Unlock(); if previous != nil { previous.conn.Close() }
 	defer func(){ r.mu.Lock(); if r.gateways[g.connector] == g { delete(r.gateways,g.connector) }; r.mu.Unlock(); g.closeAll(errors.New("gateway disconnected")); conn.Close() }()
-	for { kind, data, err:=conn.ReadMessage(); if err!=nil{return}; if kind==websocket.TextMessage { var c command; if json.Unmarshal(data,&c)!=nil{continue}; if c.Type=="open_result" { g.mu.Lock(); b:=g.streams[c.StreamID]; g.mu.Unlock(); if b!=nil { if c.OK { b.ready<-nil } else { b.ready<-errors.New(c.Error) } } } } else if kind==websocket.BinaryMessage && len(data)>16 { id:=string(data[:16]); g.mu.Lock(); b:=g.streams[id]; g.mu.Unlock(); if b!=nil { b.clientWrite.Lock(); _=b.client.WriteMessage(websocket.BinaryMessage,data[16:]); b.clientWrite.Unlock() } } }
+	for { kind, data, err:=conn.ReadMessage(); if err!=nil{return}; if kind==websocket.TextMessage { var c command; if json.Unmarshal(data,&c)!=nil{continue}; if c.Type=="open_result" { g.mu.Lock(); b:=g.streams[c.StreamID]; g.mu.Unlock(); if b!=nil { if c.OK { b.ready<-nil } else { b.ready<-errors.New(c.Error) } } } } else if kind==websocket.BinaryMessage && len(data)>16 { id:=string(data[:16]); g.mu.Lock(); b:=g.streams[id]; g.mu.Unlock(); if b!=nil { payload := data[16:]; r.bytesReceived.Add(int64(len(payload))); b.clientWrite.Lock(); _=b.client.WriteMessage(websocket.BinaryMessage,payload); b.clientWrite.Unlock(); r.bytesSent.Add(int64(len(payload))) } } }
 }
 func (r *relay) clientHandler(w http.ResponseWriter, req *http.Request) {
 	conn, ticket, err := r.upgrade(w, req); if err != nil || ticket.Role != "client" { if conn != nil { conn.Close() }; return }; defer conn.Close()
@@ -109,7 +132,7 @@ func (r *relay) clientHandler(w http.ResponseWriter, req *http.Request) {
 	if err:=g.control(command{Type:"open",StreamID:id,Application:ticket});err!=nil { return }
 	select { case err:=<-b.ready: if err!=nil { _=conn.WriteJSON(command{Type:"error",Error:"target_unavailable"});return }; case <-time.After(15*time.Second): _=conn.WriteJSON(command{Type:"error",Error:"gateway_timeout"});return }
 	if err:=conn.WriteJSON(command{Type:"ready"});err!=nil{return}
-	for { kind,data,err:=conn.ReadMessage();if err!=nil{return};if kind==websocket.BinaryMessage { payload:=append([]byte(id),data...);if g.binary(payload)!=nil{return} } }
+	for { kind,data,err:=conn.ReadMessage();if err!=nil{return};if kind==websocket.BinaryMessage { r.bytesReceived.Add(int64(len(data))); payload:=append([]byte(id),data...);if g.binary(payload)!=nil{return}; r.bytesSent.Add(int64(len(data))) } }
 }
 func (r *relay) consume(ticket tunnel.Ticket) bool { r.mu.Lock();defer r.mu.Unlock();now:=time.Now().Unix();for id,exp:=range r.used{if exp<now{delete(r.used,id)}};if _,exists:=r.used[ticket.ID];exists{return false};r.used[ticket.ID]=ticket.ExpiresAt;return true }
 func (g *gateway) control(c command) error { g.write.Lock();defer g.write.Unlock();return g.conn.WriteJSON(c) }
