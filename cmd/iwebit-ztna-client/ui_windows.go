@@ -201,10 +201,9 @@ func collectPasswordChange() (string, string, string, error) {
 // browserForm renders iWebIT's own HTML/CSS interface inside a WebView2 native
 // window. It does not start a web server or open the user's browser.
 func browserForm(title, description string, fields []uiField) (map[string]string, error) {
-	// WebView2 has shown intermittent input hangs on some customer machines.
-	// The native Windows dialog is the stable default. WebView remains opt-in
-	// for controlled validation without affecting production enrollment/MFA.
-	if !strings.EqualFold(os.Getenv("IWEBIT_ZTNA_WEBVIEW_UI"), "true") {
+	// Use the branded WebView2 console by default. The native PowerShell dialog
+	// remains an explicit fallback for machines without a working WebView2 runtime.
+	if strings.EqualFold(os.Getenv("IWEBIT_ZTNA_WEBVIEW_UI"), "false") {
 		return legacyBrowserForm(title, description, fields)
 	}
 
