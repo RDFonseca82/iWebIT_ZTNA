@@ -3,7 +3,11 @@
 package tray
 
 import (
+	"bytes"
 	_ "embed"
+	"encoding/binary"
+	"image"
+	"image/png"
 
 	"github.com/getlantern/systray"
 )
@@ -27,13 +31,79 @@ type State struct {
 }
 
 //go:embed assets/ztna_logo.png
-var desktopIcon []byte
+var desktopPNG []byte
 
 //go:embed assets/ztna_off.png
-var offlineIcon []byte
+var offlinePNG []byte
 
 //go:embed assets/ztna_on.png
-var connectedIcon []byte
+var connectedPNG []byte
+
+//go:embed assets/iwebit-ztna.ico
+var fallbackICO []byte
+
+var (
+	offlineICO   = pngToICO(offlinePNG)
+	connectedICO = pngToICO(connectedPNG)
+)
+
+func pngToICO(source []byte) []byte {
+	decoded, err := png.Decode(bytes.NewReader(source))
+	if err != nil {
+		return nil
+	}
+	const size = 32
+	var imageData bytes.Buffer
+	_ = binary.Write(&imageData, binary.LittleEndian, uint32(40))
+	_ = binary.Write(&imageData, binary.LittleEndian, int32(size))
+	_ = binary.Write(&imageData, binary.LittleEndian, int32(size*2))
+	_ = binary.Write(&imageData, binary.LittleEndian, uint16(1))
+	_ = binary.Write(&imageData, binary.LittleEndian, uint16(32))
+	_ = binary.Write(&imageData, binary.LittleEndian, uint32(0))
+	_ = binary.Write(&imageData, binary.LittleEndian, uint32(size*size*4))
+	_ = binary.Write(&imageData, binary.LittleEndian, int32(0))
+	_ = binary.Write(&imageData, binary.LittleEndian, int32(0))
+	_ = binary.Write(&imageData, binary.LittleEndian, uint32(0))
+	_ = binary.Write(&imageData, binary.LittleEndian, uint32(0))
+
+	bounds := decoded.Bounds()
+	width, height := bounds.Dx(), bounds.Dy()
+	for y := size - 1; y >= 0; y-- {
+		for x := 0; x < size; x++ {
+			sx := bounds.Min.X + (x*width)/size
+			sy := bounds.Min.Y + (y*height)/size
+			r, g, b, a := decoded.At(sx, sy).RGBA()
+			imageData.WriteByte(byte(b >> 8))
+			imageData.WriteByte(byte(g >> 8))
+			imageData.WriteByte(byte(r >> 8))
+			imageData.WriteByte(byte(a >> 8))
+		}
+	}
+	// A zeroed AND mask keeps the PNG alpha channel authoritative.
+	imageData.Write(make([]byte, size*4))
+
+	var ico bytes.Buffer
+	_ = binary.Write(&ico, binary.LittleEndian, uint16(0))
+	_ = binary.Write(&ico, binary.LittleEndian, uint16(1))
+	_ = binary.Write(&ico, binary.LittleEndian, uint16(1))
+	ico.Write([]byte{byte(size), byte(size), 0, 0})
+	_ = binary.Write(&ico, binary.LittleEndian, uint16(1))
+	_ = binary.Write(&ico, binary.LittleEndian, uint16(32))
+	_ = binary.Write(&ico, binary.LittleEndian, uint32(imageData.Len()))
+	_ = binary.Write(&ico, binary.LittleEndian, uint32(22))
+	ico.Write(imageData.Bytes())
+	return ico.Bytes()
+}
+
+func iconForState(state Mode) []byte {
+	if state == Connected && len(connectedICO) > 0 {
+		return connectedICO
+	}
+	if len(offlineICO) > 0 {
+		return offlineICO
+	}
+	return fallbackICO
+}
 
 func Run(states <-chan State, openLogin chan<- struct{}, changePassword chan<- struct{}, reconfigure chan<- struct{}, quit chan<- struct{}) {
 	systray.Run(func() {
@@ -81,11 +151,7 @@ func Run(states <-chan State, openLogin chan<- struct{}, changePassword chan<- s
 }
 
 func setState(state State, status, open, change *systray.MenuItem) {
-	if state.Mode == Connected {
-		systray.SetIcon(connectedIcon)
-	} else {
-		systray.SetIcon(offlineIcon)
-	}
+	systray.SetIcon(iconForState(state.Mode))
 	message := state.Message
 	if message == "" {
 		message = "Agente ZTNA inativo."
