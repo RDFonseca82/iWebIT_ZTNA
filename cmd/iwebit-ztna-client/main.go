@@ -273,7 +273,7 @@ func main() {
 		}
 		record("info", "agent.authenticated", "Sessão ZTNA autenticada; configuração e permissões obtidas do Portal")
 		refreshStatus()
-		go showConnectionDashboard(activeGatewayName, activeEndpoints)
+		showConnectionDashboard(activeGatewayName, activeEndpoints)
 	}
 
 	for {
