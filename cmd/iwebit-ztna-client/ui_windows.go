@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"sync"
 	"time"
 
@@ -424,9 +425,13 @@ func showWebMessage(title, message, icon string) {
 // opened only after StartClient has tested the route through relay, gateway and
 // private target. TCP port 3389 is opened directly in the RDP client.
 func showConnectionDashboard(gatewayName string, endpoints []tunnel.Endpoint) {
-	// The native dashboard is the reliable default on Windows. WebView2 can be
-	// enabled explicitly after validating the installed runtime.
-	if !strings.EqualFold(os.Getenv("IWEBIT_ZTNA_WEBVIEW_DASHBOARD"), "true") {
+	// The MFA window is terminated before this function is called. A short gap
+	// lets WebView2 release its COM/message-loop resources before the dashboard
+	// window is created.
+	time.Sleep(150 * time.Millisecond)
+	// WebView2 is the normal dashboard. Set the environment variable to false
+	// only as an explicit emergency fallback for machines without WebView2.
+	if strings.EqualFold(os.Getenv("IWEBIT_ZTNA_WEBVIEW_DASHBOARD"), "false") {
 		legacyConnectionDashboard(gatewayName, endpoints)
 		return
 	}
@@ -627,7 +632,9 @@ func legacyConnectionDashboard(gatewayName string, endpoints []tunnel.Endpoint) 
 		return
 	}
 	_ = os.Chmod(scriptPath, 0600)
-	_ = exec.Command("powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-STA", "-WindowStyle", "Hidden", "-File", scriptPath).Run()
+	command := exec.Command("powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-STA", "-WindowStyle", "Hidden", "-File", scriptPath)
+	command.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+	_ = command.Run()
 }
 
 func nativeDashboardScript(gatewayName, endpointsJSON string) string {
