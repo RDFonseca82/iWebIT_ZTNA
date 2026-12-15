@@ -528,16 +528,16 @@ func showConnectionDashboardWindow(gatewayName string, endpoints []tunnel.Endpoi
 	// Dashboard failures must never terminate an authenticated agent.
 	defer func() {
 		if recovered := recover(); recovered != nil {
-			log.Printf("WebView2 dashboard failed; using native UI fallback: %v", recovered)
-			legacyConnectionDashboard(gatewayName, endpoints)
+			log.Printf("WebView2 dashboard failed: %v", recovered)
+			showNativeError("iWebIT ZTNA", "Não foi possível abrir a consola de aplicações WebView2. Atualize o WebView2 Runtime e tente novamente.")
 		}
 	}()
 	log.Printf("ZTNA dashboard: creating WebView2")
 	window := newWebWindow("iWebIT ZTNA — Sessão segura", 980, 690)
 	log.Printf("ZTNA dashboard: WebView2 creation returned (available=%t)", window != nil)
 	if window == nil {
-		log.Printf("ZTNA dashboard: WebView2 unavailable; using native fallback")
-		legacyConnectionDashboard(gatewayName, endpoints)
+		log.Printf("ZTNA dashboard: WebView2 unavailable; no legacy table will be opened")
+		showNativeError("iWebIT ZTNA", "O WebView2 Runtime não está disponível ou está bloqueado. Instale/atualize o WebView2 Runtime para abrir a consola segura.")
 		return
 	}
 	defer window.Destroy()
