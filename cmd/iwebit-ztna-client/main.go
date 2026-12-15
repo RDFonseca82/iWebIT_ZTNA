@@ -281,7 +281,7 @@ func main() {
 			}
 		}()
 		for _, endpoint := range endpoints {
-			log.Printf("ZTNA local tunnel %s (%s) available at %s", endpoint.Name, endpoint.Protocol, endpoint.Address)
+			log.Printf("ZTNA local endpoint %s (%s) ready at %s; relay connection starts when opened", endpoint.Name, endpoint.Protocol, endpoint.Address)
 		}
 		record("info", "agent.authenticated", "Sessão ZTNA autenticada; configuração e permissões obtidas do Portal")
 		refreshStatus()
