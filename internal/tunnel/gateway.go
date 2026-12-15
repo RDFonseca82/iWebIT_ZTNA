@@ -8,15 +8,34 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/gorilla/websocket"
 )
 
+type GatewayStats struct {
+	activeTunnels atomic.Int64
+	bytesReceived atomic.Int64
+	bytesSent     atomic.Int64
+}
+
+func (s *GatewayStats) Snapshot() (activeTunnels, activeSessions int, bytesReceived, bytesSent int64) {
+	if s == nil {
+		return 0, 0, 0, 0
+	}
+	active := s.activeTunnels.Load()
+	if active < 0 {
+		active = 0
+	}
+	return int(active), int(active), s.bytesReceived.Load(), s.bytesSent.Load()
+}
+
 type GatewayOptions struct {
 	RelayURL     string
 	Ticket       func(context.Context) (string, error)
 	Applications func() []map[string]any
+	Stats        *GatewayStats
 }
 
 type relayHello struct {
@@ -65,9 +84,12 @@ func runGatewayOnce(ctx context.Context, options GatewayOptions) error {
 	var streamsMu sync.Mutex
 	closeStream := func(id string) {
 		streamsMu.Lock()
-		c := streams[id]
+		c, exists := streams[id]
 		delete(streams, id)
 		streamsMu.Unlock()
+		if exists && options.Stats != nil {
+			options.Stats.activeTunnels.Add(-1)
+		}
 		if c != nil {
 			_ = c.Close()
 		}
@@ -78,6 +100,9 @@ func runGatewayOnce(ctx context.Context, options GatewayOptions) error {
 			_ = c.Close()
 		}
 		streamsMu.Unlock()
+		if options.Stats != nil {
+			options.Stats.activeTunnels.Store(0)
+		}
 	}()
 	writeCommand := func(c relayCommand) error { write.Lock(); defer write.Unlock(); return conn.WriteJSON(c) }
 	for {
@@ -90,7 +115,14 @@ func runGatewayOnce(ctx context.Context, options GatewayOptions) error {
 			target := streams[string(data[:16])]
 			streamsMu.Unlock()
 			if target != nil {
-				_, _ = target.Write(data[16:])
+				payload := data[16:]
+				if options.Stats != nil {
+					options.Stats.bytesReceived.Add(int64(len(payload)))
+				}
+				n, _ := target.Write(payload)
+				if n > 0 && options.Stats != nil {
+					options.Stats.bytesSent.Add(int64(n))
+				}
 			}
 			continue
 		}
@@ -121,6 +153,9 @@ func runGatewayOnce(ctx context.Context, options GatewayOptions) error {
 		streamsMu.Lock()
 		streams[command.StreamID] = target
 		streamsMu.Unlock()
+		if options.Stats != nil {
+			options.Stats.activeTunnels.Add(1)
+		}
 		if writeCommand(relayCommand{Type: "open_result", StreamID: command.StreamID, OK: true}) != nil {
 			closeStream(command.StreamID)
 			continue
@@ -130,10 +165,16 @@ func runGatewayOnce(ctx context.Context, options GatewayOptions) error {
 			for {
 				n, e := c.Read(buffer)
 				if n > 0 {
+					if options.Stats != nil {
+						options.Stats.bytesReceived.Add(int64(n))
+					}
 					payload := append([]byte(id), buffer[:n]...)
 					write.Lock()
 					e = conn.WriteMessage(websocket.BinaryMessage, payload)
 					write.Unlock()
+					if e == nil && options.Stats != nil {
+						options.Stats.bytesSent.Add(int64(n))
+					}
 				}
 				if e != nil {
 					closeStream(id)
