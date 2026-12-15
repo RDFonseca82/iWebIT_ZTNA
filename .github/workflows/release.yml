@@ -122,5 +122,6 @@ jobs:
             dist/*.msi
             dist/checksums.txt
           generate_release_notes: true
+          tag_name: ${{ inputs.version || github.ref_name }}
 
 # Release v0.1.31 build trigger; keep this branch immutable after publication.
