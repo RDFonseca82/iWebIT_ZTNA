@@ -231,31 +231,40 @@ func runAuthConsole(ctx context.Context, client *controlplane.UserClient, idSync
 			go func() { window.Dispatch(func() { window.Terminate() }) }()
 		})
 	}
-	setPage := func(stage, message string) { window.Dispatch(func() { window.SetHtml(authConsoleHTML(stage, message)) }) }
-	if err := window.Bind("submitLogin", func(username, password string) (bool, error) {
-		username, password = strings.TrimSpace(username), strings.TrimSpace(password)
-		if username == "" || password == "" { return false, errors.New("introduza o utilizador e a password") }
-		go func() {
-			login, err := client.Login(ctx, username, password)
-			if err != nil { setPage("login", err.Error()); return }
-			if !login.MFARequired { setPage("login", "O Portal não exigiu MFA; o acesso por password isolada foi recusado."); return }
-			if login.Method == "sms" {
-				if err := client.RequestSMS(ctx, login.ChallengeToken); err != nil { setPage("login", err.Error()); return }
-			}
-			_ = window.Bind("submitMFA", func(code string) (bool, error) {
-				code = strings.TrimSpace(code)
-				if code == "" { return false, errors.New("introduza o código MFA") }
-				go func() {
-					session, verifyErr := client.VerifyMFA(ctx, login.ChallengeToken, code)
-					if verifyErr != nil { setPage("mfa", verifyErr.Error()); return }
-					complete(result{session: session})
-				}()
-				return true, nil
-			})
-			setPage("mfa", "")
-		}()
-		return true, nil
-	}); err != nil { return empty, err }
+\tvar challengeToken string
+\tvar challengeMu sync.RWMutex
+\tsetPage := func(stage, message string) { go func() { window.Dispatch(func() { window.SetHtml(authConsoleHTML(stage, message)) }) }() }
+\tif err := window.Bind("submitMFA", func(code string) (bool, error) {
+\t\tcode = strings.TrimSpace(code)
+\t\tif code == "" { return false, errors.New("introduza o código MFA") }
+\t\tchallengeMu.RLock()
+\t\ttoken := challengeToken
+\t\tchallengeMu.RUnlock()
+\t\tif token == "" { return false, errors.New("o desafio MFA expirou; reinicie a autenticação") }
+\t\tgo func() {
+\t\t\tsession, verifyErr := client.VerifyMFA(ctx, token, code)
+\t\t\tif verifyErr != nil { setPage("mfa", verifyErr.Error()); return }
+\t\t\tcomplete(result{session: session})
+\t\t}()
+\t\treturn true, nil
+\t}); err != nil { return empty, err }
+\tif err := window.Bind("submitLogin", func(username, password string) (bool, error) {
+\t\tusername, password = strings.TrimSpace(username), strings.TrimSpace(password)
+\t\tif username == "" || password == "" { return false, errors.New("introduza o utilizador e a password") }
+\t\tgo func() {
+\t\t\tlogin, err := client.Login(ctx, username, password)
+\t\t\tif err != nil { setPage("login", err.Error()); return }
+\t\t\tif !login.MFARequired { setPage("login", "O Portal não exigiu MFA; o acesso por password isolada foi recusado."); return }
+\t\t\tif login.Method == "sms" {
+\t\t\t\tif err := client.RequestSMS(ctx, login.ChallengeToken); err != nil { setPage("login", err.Error()); return }
+\t\t\t}
+\t\t\tchallengeMu.Lock()
+\t\t\tchallengeToken = login.ChallengeToken
+\t\t\tchallengeMu.Unlock()
+\t\t\tsetPage("mfa", "")
+\t\t}()
+\t\treturn true, nil
+\t}); err != nil { return empty, err }
 	if err := window.Bind("cancelConsole", func() error { complete(result{err: errors.New("a janela ZTNA foi fechada")}); return nil }); err != nil { return empty, err }
 	window.SetHtml(authConsoleHTML("login", ""))
 	window.Run()
@@ -270,11 +279,11 @@ func authConsoleHTML(stage, message string) string {
 	title, description := "Iniciar sessão segura", "A autenticação e o MFA são tratados nesta mesma consola iWebIT ZTNA."
 	if !loginVisible { title, description = "Confirmar MFA", "Introduza o código MFA para concluir a sessão segura. Não feche esta janela." }
 	errorHTML := ""
-	if strings.TrimSpace(message) != "" { errorHTML = \`<div class="error">\` + html.EscapeString(message) + \`</div>\` }
+	if strings.TrimSpace(message) != "" { errorHTML = `<div class="error">` + html.EscapeString(message) + `</div>` }
 	if loginVisible {
-		return webPage("iWebIT ZTNA", fmt.Sprintf(\`<main class="dialog"><div class="brand"><span class="mark">i</span><span>iWebIT <b>ZTNA</b></span></div><div class="steps"><span class="active">1 Credenciais</span><span>2 MFA</span><span>3 Aplicações</span></div><h1>%s</h1><p>%s</p><form id="form"><label>Utilizador ZTNA</label><input id="username" autocomplete="username" required><label>Password</label><input id="password" type="password" autocomplete="current-password" required>%s<div id="busy" class="busy"></div><div class="actions"><button type="button" class="secondary" onclick="cancelConsole()">Cancelar</button><button id="submit" type="submit">Continuar</button></div></form></main><script>document.getElementById('form').addEventListener('submit',async e=>{e.preventDefault();const b=document.getElementById('submit');b.disabled=true;b.textContent='A validar…';document.getElementById('busy').textContent='A contactar o Portal…';try{await submitLogin(document.getElementById('username').value,document.getElementById('password').value)}catch(error){b.disabled=false;b.textContent='Continuar';document.getElementById('busy').textContent=error.message||'Verifique os dados.'}});</script>\`, title, description, errorHTML))
+		return webPage("iWebIT ZTNA", fmt.Sprintf(`<main class="dialog"><div class="brand"><span class="mark">i</span><span>iWebIT <b>ZTNA</b></span></div><div class="steps"><span class="active">1 Credenciais</span><span>2 MFA</span><span>3 Aplicações</span></div><h1>%s</h1><p>%s</p><form id="form"><label>Utilizador ZTNA</label><input id="username" autocomplete="username" required><label>Password</label><input id="password" type="password" autocomplete="current-password" required>%s<div id="busy" class="busy"></div><div class="actions"><button type="button" class="secondary" onclick="cancelConsole()">Cancelar</button><button id="submit" type="submit">Continuar</button></div></form></main><script>document.getElementById('form').addEventListener('submit',async e=>{e.preventDefault();const b=document.getElementById('submit');b.disabled=true;b.textContent='A validar…';document.getElementById('busy').textContent='A contactar o Portal…';try{await submitLogin(document.getElementById('username').value,document.getElementById('password').value)}catch(error){b.disabled=false;b.textContent='Continuar';document.getElementById('busy').textContent=error.message||'Verifique os dados.'}});</script>`, title, description, errorHTML))
 	}
-	return webPage("iWebIT ZTNA", fmt.Sprintf(\`<main class="dialog"><div class="brand"><span class="mark">i</span><span>iWebIT <b>ZTNA</b></span></div><div class="steps"><span class="done">1 Credenciais</span><span class="active">2 MFA</span><span>3 Aplicações</span></div><h1>%s</h1><p>%s</p><form id="form"><label>Código MFA</label><input id="code" inputmode="numeric" autocomplete="one-time-code" autofocus required>%s<div id="busy" class="busy"></div><div class="actions"><button type="button" class="secondary" onclick="cancelConsole()">Cancelar</button><button id="submit" type="submit">Confirmar MFA</button></div></form></main><script>document.getElementById('form').addEventListener('submit',async e=>{e.preventDefault();const b=document.getElementById('submit');b.disabled=true;b.textContent='A validar…';document.getElementById('busy').textContent='A confirmar a sessão…';try{await submitMFA(document.getElementById('code').value)}catch(error){b.disabled=false;b.textContent='Confirmar MFA';document.getElementById('busy').textContent=error.message||'Código inválido.'}});</script>\`, title, description, errorHTML))
+	return webPage("iWebIT ZTNA", fmt.Sprintf(`<main class="dialog"><div class="brand"><span class="mark">i</span><span>iWebIT <b>ZTNA</b></span></div><div class="steps"><span class="done">1 Credenciais</span><span class="active">2 MFA</span><span>3 Aplicações</span></div><h1>%s</h1><p>%s</p><form id="form"><label>Código MFA</label><input id="code" inputmode="numeric" autocomplete="one-time-code" autofocus required>%s<div id="busy" class="busy"></div><div class="actions"><button type="button" class="secondary" onclick="cancelConsole()">Cancelar</button><button id="submit" type="submit">Confirmar MFA</button></div></form></main><script>document.getElementById('form').addEventListener('submit',async e=>{e.preventDefault();const b=document.getElementById('submit');b.disabled=true;b.textContent='A validar…';document.getElementById('busy').textContent='A confirmar a sessão…';try{await submitMFA(document.getElementById('code').value)}catch(error){b.disabled=false;b.textContent='Confirmar MFA';document.getElementById('busy').textContent=error.message||'Código inválido.'}});</script>`, title, description, errorHTML))
 }
 
 func browserForm(title, description string, fields []uiField) (map[string]string, error) {
