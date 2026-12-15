@@ -3,10 +3,12 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"strings"
 
+	"github.com/RDFonseca82/iWebIT_ZTNA/internal/controlplane"
 	"github.com/RDFonseca82/iWebIT_ZTNA/internal/tunnel"
 )
 
@@ -33,6 +35,21 @@ func showConnectionDashboard(string, []tunnel.Endpoint) {}
 func showNativeNotice(string, string) {}
 
 func showNativeError(string, string) {}
+
+func runAuthConsole(ctx context.Context, client *controlplane.UserClient, idSync string) (controlplane.UserSession, error) {
+	var empty controlplane.UserSession
+	username, password, err := collectStartupCredentials(idSync)
+	if err != nil { return empty, err }
+	login, err := client.Login(ctx, username, password)
+	if err != nil { return empty, err }
+	if !login.MFARequired { return empty, fmt.Errorf("o Portal não exigiu MFA; o acesso por password isolada foi recusado") }
+	if login.Method == "sms" {
+		if err := client.RequestSMS(ctx, login.ChallengeToken); err != nil { return empty, err }
+	}
+	code, err := collectMFACode(login.Method)
+	if err != nil { return empty, err }
+	return client.VerifyMFA(ctx, login.ChallengeToken, strings.TrimSpace(code))
+}
 
 func collectStartupCredentials(idSync string) (string, string, error) {
 	username := strings.TrimSpace(os.Getenv("IWEBIT_ZTNA_USERNAME"))
