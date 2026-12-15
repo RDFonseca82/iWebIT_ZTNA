@@ -35,6 +35,12 @@
     <!-- Runs only from the interactive completion dialog. Silent deployments
          use the bootstrap PowerShell script and the Startup shortcut below. -->
     <CustomAction Id="LaunchAgentAfterInstall" FileRef="AgentExecutableFile" ExeCommand="" Execute="immediate" Return="asyncNoWait" />
+    <!-- This runs only for a real removal, not during a MajorUpgrade. It clears
+         the interactive user's IdSync, enrollment credentials, session and logs. -->
+    <CustomAction Id="ClearAgentUserState" FileRef="AgentExecutableFile" ExeCommand="--cleanup" Execute="immediate" Return="ignore" />
+    <InstallExecuteSequence>
+      <Custom Action="ClearAgentUserState" Before="RemoveFiles" Condition='REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE' />
+    </InstallExecuteSequence>
   </Package>
 
   <Fragment>
