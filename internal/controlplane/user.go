@@ -23,9 +23,10 @@ type UserClient struct {
 }
 
 type AgentEnrollment struct {
-	AgentKey    string `json:"agent_key"`
-	AgentSecret string `json:"agent_secret"`
-	Status      string `json:"status"`
+	AgentKey     string `json:"agent_key"`
+	AgentSecret  string `json:"agent_secret"`
+	CompanyName  string `json:"company_name"`
+	Status       string `json:"status"`
 }
 
 // AgentStatus is deliberately limited to operational state. It contains no
