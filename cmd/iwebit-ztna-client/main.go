@@ -261,7 +261,24 @@ func main() {
 			go showNativeNotice("iWebIT ZTNA", "Esta empresa ainda não está ativa ou não tem uma gateway associada.")
 			return
 		}
-		if err := authenticateUser(ctx, client, idSync, record, func(session controlplane.UserSession) (string, []tunnel.Endpoint, error) {
+		setCompanySwitchHandler(func(index int) (string, *controlplane.UserClient, error) {
+			if index < 0 || index >= len(companies) || !companies[index].LoginAvailable {
+				return "", nil, errors.New("esta empresa ainda não tem uma gateway ativa")
+			}
+			activeCompanyIndex = index
+			selected := companies[index]
+			idSync = selected.IdSync
+			agentKey, agentSecret = selected.AgentKey, selected.AgentSecret
+			nextClient, clientErr := controlplane.NewUserClient(baseURL, agentKey, agentSecret)
+			if clientErr != nil {
+				return "", nil, clientErr
+			}
+			client = nextClient
+			activeGatewayName = selected.GatewayName
+			loginAvailable = selected.LoginAvailable
+			return idSync, client, nil
+		})
+		authErr := authenticateUser(ctx, client, idSync, record, func(session controlplane.UserSession) (string, []tunnel.Endpoint, error) {
 			if err := applyConfiguration(ctx, client, &updateStarted); err != nil {
 				_ = client.Logout(context.Background())
 				states <- tray.State{Mode: tray.Disconnected, Message: "A sessão foi autenticada, mas a configuração ZTNA não está disponível.", LoginAvailable: true}
@@ -324,7 +341,10 @@ func main() {
 				activeEndpoints = nil
 				states <- tray.State{Mode: tray.Inactive, Message: "Sessão terminada. Pode iniciar sessão novamente.", LoginAvailable: true}
 				record("info", "agent.session_terminated", "Sessão ZTNA terminada pelo utilizador")
-		}); err != nil {
+		})
+		setCompanySwitchHandler(nil)
+		if authErr != nil {
+			err := authErr
 			lowerErr := strings.ToLower(err.Error())
 			if strings.Contains(err.Error(), "session_terminated_by_user") || strings.Contains(lowerErr, "janela ztna foi fechada") || strings.Contains(lowerErr, "seleção de empresa cancelada") {
 				return
