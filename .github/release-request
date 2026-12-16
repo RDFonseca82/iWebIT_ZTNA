@@ -1,2 +1,2 @@
-version=v0.1.65
-Fix black WebView2 windows by initializing COM on the owning Windows UI thread.
+version=v0.1.66
+Fix black WebView2 windows with a compact embedded logo and queued HTML rendering.
