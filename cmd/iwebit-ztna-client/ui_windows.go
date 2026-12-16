@@ -778,6 +778,13 @@ func newWebWindow(title string, width, height int) (window webview2.WebView) {
 			window = nil
 		}
 	}()
+	// Some Windows GPU drivers render the WebView2 child surface completely
+	// black while the native window itself is healthy. Prefer the reliable
+	// software compositor unless the deployment already supplied its own
+	// WebView2 arguments.
+	if strings.TrimSpace(os.Getenv("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS")) == "" {
+		_ = os.Setenv("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", "--disable-gpu")
+	}
 	// Each native surface gets its own profile. A closing MFA window must never
 	// lock the dashboard profile and leave the next WebView2 surface blank.
 	root := strings.TrimSpace(os.Getenv("ProgramData"))
@@ -816,8 +823,13 @@ func renderWebViewHTML(window webview2.WebView, html string) {
 	if window == nil {
 		return
 	}
+	// Paint a tiny data document first. It gives the user immediate feedback
+	// even on WebView2 runtimes that delay NavigateToString until their first
+	// navigation event.
+	window.Navigate("data:text/html,<html><body style='margin:0;background:%23071932;color:white;font:16px Segoe UI;padding:28px'>A carregar iWebIT ZTNA...</body></html>")
 	window.SetHtml(html)
 	window.Dispatch(func() { window.SetHtml(html) })
+	log.Printf("WebView2 HTML queued (%d bytes)", len(html))
 }
 
 func webFormHTML(title, description string, fields []uiField) string {
