@@ -224,7 +224,7 @@ func main() {
 			state.Mode = tray.Inactive
 			if sessionActive {
 				state.Mode = tray.Connected
-				state.Message = "Sessão ZTNA autenticada para a gateway " + status.GatewayName + "."
+				state.Message = "Agente ativo e registado."
 			}
 		case "blocked":
 			state.Mode = tray.Blocked
