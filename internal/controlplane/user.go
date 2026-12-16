@@ -32,7 +32,7 @@ func companyNameValue(value any) string {
 				return strings.TrimSpace(name)
 			}
 		}
-		for _, key := range []string{"company", "organization", "data"} {
+		for _, key := range []string{"company", "organization", "data", "agent", "result"} {
 			if name := companyNameValue(typed[key]); name != "" { return name }
 		}
 	}
@@ -157,9 +157,11 @@ func EnrollWindowsAgent(ctx context.Context, baseURL, idSync, hostname, windowsU
 	}
 	client := &UserClient{baseURL: baseURL, http: &http.Client{Timeout: 30 * time.Second}}
 	var response struct {
-		Agent   AgentEnrollment `json:"agent"`
-		Company any             `json:"company"`
-		Data    map[string]any  `json:"data"`
+		Agent       AgentEnrollment `json:"agent"`
+		Company     any             `json:"company"`
+		CompanyName string          `json:"company_name"`
+		CompanyCamel string         `json:"companyName"`
+		Data        map[string]any  `json:"data"`
 	}
 	if err := client.request(ctx, http.MethodPost, "/api/v1/ztna/client/enroll", map[string]string{
 		"id_sync": strings.TrimSpace(idSync), "hostname": strings.TrimSpace(hostname),
@@ -168,7 +170,9 @@ func EnrollWindowsAgent(ctx context.Context, baseURL, idSync, hostname, windowsU
 		return response.Agent, err
 	}
 	if strings.TrimSpace(response.Agent.CompanyName) == "" {
-		response.Agent.CompanyName = companyNameValue(response.Company)
+		response.Agent.CompanyName = strings.TrimSpace(response.CompanyName)
+		if response.Agent.CompanyName == "" { response.Agent.CompanyName = strings.TrimSpace(response.CompanyCamel) }
+		if response.Agent.CompanyName == "" { response.Agent.CompanyName = companyNameValue(response.Company) }
 		if response.Agent.CompanyName == "" { response.Agent.CompanyName = companyNameValue(response.Data) }
 	}
 	if response.Agent.AgentKey == "" || response.Agent.AgentSecret == "" {
@@ -179,9 +183,11 @@ func EnrollWindowsAgent(ctx context.Context, baseURL, idSync, hostname, windowsU
 
 func (c *UserClient) Heartbeat(ctx context.Context, version string) (AgentStatus, error) {
 	var response struct {
-		Agent   AgentStatus    `json:"agent"`
-		Company any            `json:"company"`
-		Data    map[string]any `json:"data"`
+		Agent       AgentStatus    `json:"agent"`
+		Company     any            `json:"company"`
+		CompanyName string         `json:"company_name"`
+		CompanyCamel string       `json:"companyName"`
+		Data        map[string]any `json:"data"`
 	}
 	err := c.request(ctx, http.MethodPost, "/api/v1/ztna/client/heartbeat", map[string]string{
 		"agent_key": c.agentKey, "agent_secret": c.agentSecret, "agent_version": version,
