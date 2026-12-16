@@ -27,6 +27,7 @@ type State struct {
 	Mode           Mode
 	Message        string
 	LoginAvailable bool
+	OpenAvailable  bool
 }
 
 //go:embed assets/ztna_logo.png
