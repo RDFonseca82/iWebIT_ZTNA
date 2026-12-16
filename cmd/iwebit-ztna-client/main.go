@@ -311,7 +311,8 @@ func main() {
 				states <- tray.State{Mode: tray.Inactive, Message: "Sessão terminada. Pode iniciar sessão novamente.", LoginAvailable: true}
 				record("info", "agent.session_terminated", "Sessão ZTNA terminada pelo utilizador")
 		}); err != nil {
-			if strings.Contains(err.Error(), "session_terminated_by_user") {
+			lowerErr := strings.ToLower(err.Error())
+			if strings.Contains(err.Error(), "session_terminated_by_user") || strings.Contains(lowerErr, "janela ztna foi fechada") || strings.Contains(lowerErr, "seleção de empresa cancelada") {
 				return
 			}
 			record("error", "agent.login_failed", err.Error())
