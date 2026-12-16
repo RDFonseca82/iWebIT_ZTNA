@@ -340,10 +340,14 @@ func main() {
 				return tunnel.ClientTicket{RelayURL: issued.RelayURL, Ticket: issued.Ticket}, issueErr
 			})
 			if tunnelErr != nil || len(endpoints) == 0 {
-				if manager != nil { manager.Close() }
+				if manager != nil {
+					manager.Close()
+				}
 				_ = client.Logout(context.Background())
 				states <- tray.State{Mode: tray.Disconnected, Message: "Não foi possível criar os endpoints ZTNA autorizados.", LoginAvailable: true}
-				if tunnelErr != nil { return "", nil, fmt.Errorf("a sessão foi terminada por segurança: %w", tunnelErr) }
+				if tunnelErr != nil {
+					return "", nil, fmt.Errorf("a sessão foi terminada por segurança: %w", tunnelErr)
+				}
 				return "", nil, errors.New("a sessão foi terminada por segurança: não existem aplicações compatíveis autorizadas")
 			}
 			activeTunnels = manager
@@ -358,8 +362,11 @@ func main() {
 					case failure := <-watchTunnels.Failures():
 						message := fmt.Sprintf("%s: %v", failure.Endpoint.Name, failure.Err)
 						record("error", "agent.tunnel_connection_failed", message)
+						log.Printf("ZTNA tunnel closed: %s", message)
 						states <- tray.State{Mode: tray.Disconnected, Message: "Falhou a ligação à aplicação " + failure.Endpoint.Name + ".", LoginAvailable: true}
-						go showNativeError("Ligação ZTNA interrompida", message)
+						if !isInformationalTunnelClosure(failure.Err) {
+							go showNativeError("Ligação ZTNA interrompida", message)
+						}
 					case <-watchTunnels.Done():
 						return
 					}
@@ -372,15 +379,15 @@ func main() {
 			refreshStatus()
 			return activeGatewayName, endpoints, nil
 		}, func() {
-				sessionActive = false
-				lastWindowClosedAt = time.Time{}
-				if activeTunnels != nil {
-					activeTunnels.Close()
-					activeTunnels = nil
-				}
-				activeEndpoints = nil
-				states <- tray.State{Mode: tray.Inactive, Message: "Sessão terminada. Pode iniciar sessão novamente.", LoginAvailable: true}
-				record("info", "agent.session_terminated", "Sessão ZTNA terminada pelo utilizador")
+			sessionActive = false
+			lastWindowClosedAt = time.Time{}
+			if activeTunnels != nil {
+				activeTunnels.Close()
+				activeTunnels = nil
+			}
+			activeEndpoints = nil
+			states <- tray.State{Mode: tray.Inactive, Message: "Sessão terminada. Pode iniciar sessão novamente.", LoginAvailable: true}
+			record("info", "agent.session_terminated", "Sessão ZTNA terminada pelo utilizador")
 		})
 		setCompanySwitchHandler(nil)
 		if authErr != nil {
@@ -516,6 +523,28 @@ func main() {
 			refreshStatus()
 		}
 	}
+}
+
+// Normal relay/gateway shutdowns are useful in diagnostics but should not
+// interrupt the user with a modal error dialog.
+func isInformationalTunnelClosure(err error) bool {
+	if err == nil {
+		return false
+	}
+	message := strings.ToLower(err.Error())
+	for _, marker := range []string{
+		"websocket: close 1000",
+		"websocket: close 1001",
+		"websocket: close 1006",
+		"unexpected eof",
+		"use of closed network connection",
+		"context canceled",
+	} {
+		if strings.Contains(message, marker) {
+			return true
+		}
+	}
+	return false
 }
 
 type dashboardSetup func(controlplane.UserSession) (string, []tunnel.Endpoint, error)

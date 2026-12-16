@@ -5,6 +5,7 @@ package tray
 import (
 	"bytes"
 	_ "embed"
+	"encoding/base64"
 	"encoding/binary"
 	"image/png"
 
@@ -46,6 +47,12 @@ var (
 	offlineICO   = pngToICO(offlinePNG)
 	connectedICO = pngToICO(connectedPNG)
 )
+
+// IconDataURI exposes the branded ZTNA logo to the native WebView without
+// loading a file or opening a browser/network resource.
+func IconDataURI() string {
+	return "data:image/png;base64," + base64.StdEncoding.EncodeToString(desktopPNG)
+}
 
 func pngToICO(source []byte) []byte {
 	decoded, err := png.Decode(bytes.NewReader(source))
@@ -111,7 +118,6 @@ func Run(states <-chan State, openLogin chan<- struct{}, changePassword chan<- s
 		status.Disable()
 		open := systray.AddMenuItem("Abrir iWebIT ZTNA", "Iniciar sessão ZTNA")
 		open.Disable()
-		open.Hide()
 		change := systray.AddMenuItem("Alterar password", "Alterar password depois da autenticação")
 		change.Disable()
 		reconfigureCompany := systray.AddMenuItem("Registar nova empresa", "Adicionar outro IdSync a este computador")
@@ -162,8 +168,8 @@ func setState(state State, status, open, change *systray.MenuItem) {
 		open.Show()
 		open.Enable()
 	} else {
+		// Keep the command visible while registration is pending or offline.
 		open.Disable()
-		open.Hide()
 	}
 	if state.Mode == Connected {
 		change.Enable()

@@ -14,13 +14,14 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
-	"syscall"
 	"sync"
+	"syscall"
 	"time"
 	"unsafe"
 
 	"github.com/RDFonseca82/iWebIT_ZTNA/internal/bootstrap"
 	"github.com/RDFonseca82/iWebIT_ZTNA/internal/controlplane"
+	"github.com/RDFonseca82/iWebIT_ZTNA/internal/tray"
 	"github.com/RDFonseca82/iWebIT_ZTNA/internal/tunnel"
 	"github.com/jchv/go-webview2"
 	"golang.org/x/sys/windows"
@@ -54,6 +55,7 @@ func initializeWebViewCOM() (func(), error) {
 	}
 	return func() { _, _, _ = webViewCoUninitialize.Call() }, nil
 }
+
 type uiField struct {
 	Name  string
 	Label string
@@ -276,9 +278,9 @@ func companySelectionItems(companies []bootstrap.CompanyRegistration) []companyS
 
 func selectCompany(companies []bootstrap.CompanyRegistration) (int, string, error) {
 	type choice struct {
-		index   int
-		idSync  string
-		err     error
+		index  int
+		idSync string
+		err    error
 	}
 	window := newWebWindow("iWebIT ZTNA — escolher empresa", 760, 680)
 	if window == nil {
@@ -374,7 +376,7 @@ func bindAgentUpdateActions(window webview2.WebView) error {
 		}
 		currentUpdate := agentUpdateSnapshotValue()
 		setAgentUpdateSnapshot(agentUpdateStatus{CurrentVersion: currentUpdate.CurrentVersion, LatestVersion: currentUpdate.LatestVersion, Available: true, Message: "A descarregar a atualização…"})
-	go func() {
+		go func() {
 			updated, err := installer(context.Background())
 			if err != nil {
 				log.Printf("agent update failed: %v", err)
@@ -405,7 +407,7 @@ func companySelectionHTML(items []companySelectionItem) string {
 	template := `<main class="app"><header><div class="brand"><span class="mark">i</span><span>iWebIT <b>ZTNA</b></span></div><button class="secondary compact" onclick="cancelCompanySelection()">Fechar</button></header><section class="hero"><div class="status success"></div><div><span class="eyebrow">ACESSO MULTIEMPRESA</span><h1>Escolha a empresa</h1><p>Selecione uma empresa com gateway ativa. As restantes ficam protegidas até serem associadas no Portal.</p></div></section><div class="version" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:20px 0 4px;padding:12px 14px;border:1px solid rgba(160,190,230,.16);border-radius:10px;background:rgba(7,28,54,.42)"><span>Versão do agente: <strong id="agent-current"></strong></span><span id="agent-latest" style="color:#9fb6d5"></span><button id="agent-update" style="display:none;padding:7px 12px" onclick="updateAgentNow()">Atualizar</button></div><section><div class="section-title"><h2>Empresas disponíveis</h2><span id="hint"></span></div><div id="companies" class="cards"></div><div class="register" style="margin-top:36px;padding:24px 0 0;border-top:1px solid rgba(160,190,230,.16)"><h2>Registar novo agente</h2><p>Adicione outro IdSync a este computador. O administrador terá de associar o agente a uma gateway antes do login.</p><div class="register-row" style="display:flex;gap:12px;align-items:center"><input id="idsync" placeholder="IdSync da empresa"><button onclick="registerNew()">Registar Agente</button></div></div></section></main><script>const items=%s;const agentVersion=%q;document.getElementById('agent-current').textContent=agentVersion;const root=document.getElementById('companies');const hint=document.getElementById('hint');if(!items.length){hint.textContent='Nenhuma gateway ativa';root.innerHTML='<div class="card"><div class="card-body"><h3>Ainda não existem empresas disponíveis</h3><p>Registe um IdSync ou aguarde a associação de uma gateway pelo administrador.</p></div></div>'}else{items.forEach(item=>{const card=document.createElement('article');card.className='card';card.innerHTML='<div class="card-icon">◉</div><div class="card-body"><h3></h3><p></p></div><button>Entrar</button>';card.querySelector('h3').textContent=item.name;card.querySelector('p').textContent='Gateway: '+item.gateway_name;card.querySelector('button').onclick=()=>{card.querySelector('button').disabled=true;chooseCompany(item.index)};root.appendChild(card)})}async function loadAgentUpdate(){try{const info=await checkAgentUpdate();const latest=document.getElementById('agent-latest');const button=document.getElementById('agent-update');if(info.latest_version&&info.latest_version!==info.current_version){latest.textContent='Nova versão disponível: '+info.latest_version;button.style.display='inline-block'}else{latest.textContent=info.message||'Atualizado';}}catch(e){document.getElementById('agent-latest').textContent='Não foi possível verificar atualizações'}}function updateAgentNow(){const button=document.getElementById('agent-update');button.disabled=true;button.textContent='A atualizar…';updateAgent().catch(()=>{button.disabled=false;button.textContent='Tentar novamente'})}loadAgentUpdate();function registerNew(){const input=document.getElementById('idsync');const value=input.value.trim();if(!value){input.focus();return}registerCompany(value)}</script>`
 	return webPage("iWebIT ZTNA", fmt.Sprintf(template, string(payload), agentVersionValue))
 }
- 
+
 // browserForm renders iWebIT's own HTML/CSS interface inside a WebView2 native
 // window. It does not start a web server or open the user's browser.
 
@@ -413,15 +415,25 @@ func runAuthConsole(ctx context.Context, client *controlplane.UserClient, idSync
 	var empty controlplane.UserSession
 	if strings.EqualFold(os.Getenv("IWEBIT_ZTNA_WEBVIEW_UI"), "false") {
 		username, password, err := collectStartupCredentials(idSync)
-		if err != nil { return empty, err }
+		if err != nil {
+			return empty, err
+		}
 		login, err := client.Login(ctx, username, password)
-		if err != nil { return empty, err }
-		if !login.MFARequired { return empty, errors.New("o Portal não exigiu MFA; o acesso por password isolada foi recusado") }
+		if err != nil {
+			return empty, err
+		}
+		if !login.MFARequired {
+			return empty, errors.New("o Portal não exigiu MFA; o acesso por password isolada foi recusado")
+		}
 		if login.Method == "sms" {
-			if err := client.RequestSMS(ctx, login.ChallengeToken); err != nil { return empty, err }
+			if err := client.RequestSMS(ctx, login.ChallengeToken); err != nil {
+				return empty, err
+			}
 		}
 		code, err := collectMFACode(login.Method)
-		if err != nil { return empty, err }
+		if err != nil {
+			return empty, err
+		}
 		return client.VerifyMFA(ctx, login.ChallengeToken, strings.TrimSpace(code))
 	}
 	window := reusableCompanyWindow
@@ -429,9 +441,14 @@ func runAuthConsole(ctx context.Context, client *controlplane.UserClient, idSync
 	if window == nil {
 		window = newWebWindow("iWebIT ZTNA — autenticação", 760, 620)
 	}
-	if window == nil { return empty, errors.New("WebView2 não está disponível. Defina IWEBIT_ZTNA_WEBVIEW_UI=false para usar o modo de compatibilidade.") }
+	if window == nil {
+		return empty, errors.New("WebView2 não está disponível. Defina IWEBIT_ZTNA_WEBVIEW_UI=false para usar o modo de compatibilidade.")
+	}
 	defer window.Destroy()
-	type result struct { session controlplane.UserSession; err error }
+	type result struct {
+		session controlplane.UserSession
+		err     error
+	}
 	completed := make(chan result, 1)
 	var completeOnce sync.Once
 	var currentSession controlplane.UserSession
@@ -452,7 +469,9 @@ func runAuthConsole(ctx context.Context, client *controlplane.UserClient, idSync
 		window.Dispatch(func() { window.SetHtml(authConsoleHTML(stage, message)) })
 	}
 	if err := window.Bind("openApplication", func(index int) (string, error) {
-		if index < 0 || index >= len(currentEndpoints) { return "", fmt.Errorf("aplicação inválida") }
+		if index < 0 || index >= len(currentEndpoints) {
+			return "", fmt.Errorf("aplicação inválida")
+		}
 		endpoint := currentEndpoints[index]
 		if endpoint.TargetPort == 3389 {
 			if err := exec.Command("mstsc.exe", "/v:"+endpoint.Address).Start(); err != nil {
@@ -467,14 +486,20 @@ func runAuthConsole(ctx context.Context, client *controlplane.UserClient, idSync
 			return "Aplicação aberta", nil
 		}
 		return "Utilize o endereço local " + endpoint.Address + " no cliente da aplicação.", nil
-	}); err != nil { return empty, err }
+	}); err != nil {
+		return empty, err
+	}
 	if err := window.Bind("closeWindow", func() error {
 		complete(result{session: currentSession, err: func() error {
-			if strings.TrimSpace(currentSession.Token) == "" { return errors.New("a janela ZTNA foi fechada") }
+			if strings.TrimSpace(currentSession.Token) == "" {
+				return errors.New("a janela ZTNA foi fechada")
+			}
 			return nil
 		}()})
 		return nil
-	}); err != nil { return empty, err }
+	}); err != nil {
+		return empty, err
+	}
 	if err := window.Bind("terminateSession", func() (bool, error) {
 		// Keep the RPC callback completely non-blocking. WebView2 invokes bound
 		// functions on its STA thread; touching COM/UI or waiting for logout
@@ -491,7 +516,9 @@ func runAuthConsole(ctx context.Context, client *controlplane.UserClient, idSync
 			go func() { _ = client.Logout(context.Background()) }()
 		}()
 		return true, nil
-	}); err != nil { return empty, err }
+	}); err != nil {
+		return empty, err
+	}
 	_ = window.Bind("cancelConsole", func() error {
 		// Cancel is a navigation inside the same WebView, not a window close.
 		// Dispatching after the RPC reply avoids blocking WebView2's STA thread.
@@ -516,19 +543,30 @@ func runAuthConsole(ctx context.Context, client *controlplane.UserClient, idSync
 		window.Dispatch(func() { window.SetHtml(authConsoleHTML("login", "")) })
 		return true, nil
 	})
-	if err := bindAgentUpdateActions(window); err != nil { return empty, err }
+	if err := bindAgentUpdateActions(window); err != nil {
+		return empty, err
+	}
 	var challengeToken string
 	var challengeMu sync.RWMutex
 	// Re-registering the method updates the Go callback used by the WebView2 RPC
 	// map while preserving the same native window.
 	if err := window.Bind("submitMFA", func(code string) (bool, error) {
 		code = strings.TrimSpace(code)
-		if code == "" { return false, errors.New("introduza o código MFA") }
-		challengeMu.RLock(); token := challengeToken; challengeMu.RUnlock()
-		if token == "" { return false, errors.New("o desafio MFA expirou; reinicie a autenticação") }
+		if code == "" {
+			return false, errors.New("introduza o código MFA")
+		}
+		challengeMu.RLock()
+		token := challengeToken
+		challengeMu.RUnlock()
+		if token == "" {
+			return false, errors.New("o desafio MFA expirou; reinicie a autenticação")
+		}
 		go func() {
 			session, verifyErr := client.VerifyMFA(ctx, token, code)
-			if verifyErr != nil { setPage("mfa", verifyErr.Error()); return }
+			if verifyErr != nil {
+				setPage("mfa", verifyErr.Error())
+				return
+			}
 			if setup == nil {
 				currentSession = session
 				setPage("mfa", "Sessão autenticada. Pode fechar esta janela.")
@@ -536,32 +574,53 @@ func runAuthConsole(ctx context.Context, client *controlplane.UserClient, idSync
 			}
 			setPage("mfa", "Sessão validada. A preparar as aplicações autorizadas…")
 			gateway, endpoints, setupErr := setup(session)
-			if setupErr != nil { setPage("mfa", setupErr.Error()); return }
+			if setupErr != nil {
+				setPage("mfa", setupErr.Error())
+				return
+			}
 			currentSession, dashboardGateway, currentEndpoints = session, gateway, endpoints
 			window.Dispatch(func() { window.SetHtml(webDashboardHTML(dashboardGateway, mustEndpointJSON(currentEndpoints))) })
 		}()
 		return true, nil
-	}); err != nil { return empty, err }
+	}); err != nil {
+		return empty, err
+	}
 	if err := window.Bind("submitLogin", func(username, password string) (bool, error) {
 		username, password = strings.TrimSpace(username), strings.TrimSpace(password)
-		if username == "" || password == "" { return false, errors.New("introduza o utilizador e a password") }
+		if username == "" || password == "" {
+			return false, errors.New("introduza o utilizador e a password")
+		}
 		go func() {
 			login, err := client.Login(ctx, username, password)
-			if err != nil { setPage("login", err.Error()); return }
-			if !login.MFARequired { setPage("login", "O Portal não exigiu MFA; o acesso por password isolada foi recusado."); return }
+			if err != nil {
+				setPage("login", err.Error())
+				return
+			}
+			if !login.MFARequired {
+				setPage("login", "O Portal não exigiu MFA; o acesso por password isolada foi recusado.")
+				return
+			}
 			method := strings.ToLower(strings.TrimSpace(login.Method))
 			if method == "sms" {
-				if err := client.RequestSMS(ctx, login.ChallengeToken); err != nil { setPage("login", err.Error()); return }
+				if err := client.RequestSMS(ctx, login.ChallengeToken); err != nil {
+					setPage("login", err.Error())
+					return
+				}
 			} else if method == "email" || method == "mail" {
 				if err := client.RequestEmail(ctx, login.ChallengeToken); err != nil && !strings.Contains(strings.ToLower(err.Error()), "404") {
-					setPage("login", err.Error()); return
+					setPage("login", err.Error())
+					return
 				}
 			}
-			challengeMu.Lock(); challengeToken = login.ChallengeToken; challengeMu.Unlock()
+			challengeMu.Lock()
+			challengeToken = login.ChallengeToken
+			challengeMu.Unlock()
 			setPage("mfa", "")
 		}()
 		return true, nil
-	}); err != nil { return empty, err }
+	}); err != nil {
+		return empty, err
+	}
 	window.SetHtml(authConsoleHTML("login", ""))
 	window.Run()
 	select {
@@ -577,16 +636,22 @@ func runAuthConsole(ctx context.Context, client *controlplane.UserClient, idSync
 
 func mustEndpointJSON(endpoints []tunnel.Endpoint) string {
 	payload, err := json.Marshal(endpoints)
-	if err != nil { return "[]" }
+	if err != nil {
+		return "[]"
+	}
 	return string(payload)
 }
 
 func authConsoleHTML(stage, message string) string {
 	loginVisible := stage == "login"
 	title, description := "Iniciar sessão segura", "A autenticação e o MFA são tratados nesta mesma consola iWebIT ZTNA."
-	if !loginVisible { title, description = "Confirmar MFA", "Introduza o código MFA para concluir a sessão segura. Não feche esta janela." }
+	if !loginVisible {
+		title, description = "Confirmar MFA", "Introduza o código MFA para concluir a sessão segura. Não feche esta janela."
+	}
 	errorHTML := ""
-	if strings.TrimSpace(message) != "" { errorHTML = `<div class="error">` + html.EscapeString(message) + `</div>` }
+	if strings.TrimSpace(message) != "" {
+		errorHTML = `<div class="error">` + html.EscapeString(message) + `</div>`
+	}
 	if loginVisible {
 		return webPage("iWebIT ZTNA", fmt.Sprintf(`<main class="dialog"><div class="brand"><span class="mark">i</span><span>iWebIT <b>ZTNA</b></span></div><div class="steps"><span class="active">1 Credenciais</span><span>2 MFA</span><span>3 Aplicações</span></div><h1>%s</h1><p>%s</p><form id="form"><label>Utilizador ZTNA</label><input id="username" autocomplete="username" required><label>Password</label><input id="password" type="password" autocomplete="current-password" required>%s<div id="busy" class="busy"></div><div class="actions"><button type="button" class="secondary" onclick="cancelConsole()">Cancelar</button><button id="submit" type="submit">Continuar</button></div></form></main><script>document.getElementById('form').addEventListener('submit',async e=>{e.preventDefault();const b=document.getElementById('submit');b.disabled=true;b.textContent='A validar…';document.getElementById('busy').textContent='A contactar o Portal…';try{await submitLogin(document.getElementById('username').value,document.getElementById('password').value)}catch(error){b.disabled=false;b.textContent='Continuar';document.getElementById('busy').textContent=error.message||'Verifique os dados.'}});</script>`, title, description, errorHTML))
 	}
@@ -666,12 +731,12 @@ func setWebViewIcon(window webview2.WebView) {
 		return
 	}
 	const (
-		imageIcon      = 1
-		loadFromFile   = 0x10
+		imageIcon       = 1
+		loadFromFile    = 0x10
 		loadDefaultSize = 0x40
-		wmSetIcon      = 0x0080
-		iconSmall      = 0
-		iconBig        = 1
+		wmSetIcon       = 0x0080
+		iconSmall       = 0
+		iconBig         = 1
 	)
 	icon, _, _ := webViewLoadImageW.Call(0, uintptr(unsafe.Pointer(path)), imageIcon, 32, 32, loadFromFile|loadDefaultSize)
 	if icon == 0 {
@@ -847,7 +912,9 @@ func showConnectionDashboardWindow(gatewayName string, endpoints []tunnel.Endpoi
 		}()
 		return true, nil
 	})
-	if err := bindAgentUpdateActions(window); err != nil { log.Printf("ZTNA dashboard update binding failed: %v", err) }
+	if err := bindAgentUpdateActions(window); err != nil {
+		log.Printf("ZTNA dashboard update binding failed: %v", err)
+	}
 	endpointJSON, _ := json.Marshal(endpoints)
 	dashboardHTML := webDashboardHTML(gatewayName, string(endpointJSON))
 	// Paint a lightweight document first; this avoids a blank WebView2 surface
@@ -876,6 +943,7 @@ func webDashboardHTML(gatewayName, endpointJSON string) string {
 }
 
 func webPage(title, body string) string {
+	body = strings.ReplaceAll(body, `<span class="mark">i</span>`, fmt.Sprintf(`<img style="width:34px;height:34px;object-fit:contain;display:block" src="%s" alt="iWebIT ZTNA">`, tray.IconDataURI()))
 	return `<!doctype html><html lang="pt-PT"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'self' data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'"><title>` + html.EscapeString(title) + `</title><style>:root{color-scheme:dark;--navy:#071b35;--navy2:#0c294d;--blue:#1769e0;--light:#eaf2ff;--muted:#9fb6d5;--line:rgba(160,190,230,.16);--danger:#ff6b7a;--ok:#3ed598}*{box-sizing:border-box}body{margin:0;min-height:100vh;background:radial-gradient(circle at 92% 0,#1457ae 0,transparent 32%),linear-gradient(135deg,#06152a,#0a2544);font:15px 'Segoe UI',Arial,sans-serif;color:var(--light)}.dialog{max-width:510px;margin:0 auto;padding:38px 36px}.brand{display:flex;align-items:center;gap:10px;font-size:18px;font-weight:600;letter-spacing:.2px}.mark{display:grid;place-items:center;width:31px;height:31px;border-radius:11px;background:linear-gradient(145deg,#2f8cff,#0b4fae);font-size:23px;font-weight:800;box-shadow:0 8px 22px rgba(0,99,255,.28)}h1{font-size:28px;line-height:1.15;margin:31px 0 12px} .steps{display:flex;gap:8px;margin-top:24px}.steps span{font-size:11px;color:var(--muted);padding:6px 9px;border-radius:20px;background:rgba(151,182,224,.10)}.steps .active{color:#fff;background:#1769e0}.steps .done{color:#9ff0cf;background:rgba(62,213,152,.18)}.busy{min-height:20px;color:var(--muted);margin-top:13px;font-size:13px}h2{font-size:19px;margin:0}h3{font-size:17px;margin:0 0 5px}p{color:var(--muted);line-height:1.55;margin:0 0 25px}label{display:block;margin:18px 0 7px;color:#d4e3f7;font-weight:600}input{width:100%;border:1px solid var(--line);outline:0;border-radius:10px;padding:12px 13px;background:#06172d;color:#fff;font:16px 'Segoe UI'}input:focus{border-color:#4e9dff;box-shadow:0 0 0 3px rgba(65,143,255,.17)}button{border:0;border-radius:10px;padding:11px 17px;background:linear-gradient(135deg,#247cf5,#1460cc);color:white;font:600 14px 'Segoe UI';cursor:pointer;box-shadow:0 8px 18px rgba(0,78,192,.22)}button:hover{filter:brightness(1.08)}button:disabled{opacity:.6;cursor:wait}.actions{display:flex;justify-content:flex-end;gap:10px;margin-top:28px}.secondary{background:rgba(151,182,224,.13);box-shadow:none;border:1px solid var(--line)}.error{min-height:19px;color:var(--danger);margin-top:12px}.status{width:11px;height:11px;border-radius:100%;display:inline-block}.status.notice{background:#67a6ff;box-shadow:0 0 0 6px rgba(103,166,255,.15)}.status.danger{background:var(--danger);box-shadow:0 0 0 6px rgba(255,107,122,.16)}.status.success{background:var(--ok);box-shadow:0 0 0 7px rgba(62,213,152,.14);margin-top:10px}.app{max-width:900px;margin:auto;padding:28px 34px}header{display:flex;align-items:center;justify-content:space-between}.compact{padding:8px 13px}.hero{display:flex;gap:20px;padding:30px 0 27px;border-bottom:1px solid var(--line)}.hero h1{margin:5px 0 9px;font-size:29px}.hero p{margin:0}.eyebrow{font-size:11px;letter-spacing:1.5px;font-weight:700;color:#76b4ff}.section-title{display:flex;align-items:baseline;justify-content:space-between;margin:28px 0 15px}.section-title span,footer{font-size:13px;color:var(--muted)}.cards{display:grid;gap:12px}.card{display:flex;align-items:center;gap:16px;padding:17px;border:1px solid var(--line);border-radius:14px;background:linear-gradient(135deg,rgba(24,66,111,.68),rgba(7,28,54,.72))}.card-icon{display:grid;place-items:center;width:43px;height:43px;border-radius:12px;background:rgba(53,139,255,.17);color:#8fc1ff;font-size:23px}.card-body{flex:1}.card-body p{font-size:13px;margin:0 0 6px}.card code{font:12px Consolas,monospace;color:#b7d3fb}footer{padding:27px 0 0}.toast{position:fixed;right:24px;bottom:20px;opacity:0;transform:translateY(14px);padding:13px 16px;border-radius:10px;background:#123a68;border:1px solid var(--line);transition:.2s}.toast.show{opacity:1;transform:none}.toast.error{background:#62263a}@media(max-width:650px){.dialog,.app{padding:24px}.section-title{display:block}.section-title span{display:block;margin-top:6px}.card{align-items:flex-start;flex-wrap:wrap}.card button{width:100%}}</style></head><body>` + body + `</body></html>`
 }
 
