@@ -63,7 +63,7 @@ func main() {
 	key := strings.TrimSpace(os.Getenv("IWEBIT_ZTNA_RELAY_SIGNING_KEY"))
 	if len(key) < 32 { log.Fatal("IWEBIT_ZTNA_RELAY_SIGNING_KEY must contain at least 32 characters") }
 	listen := strings.TrimSpace(os.Getenv("IWEBIT_ZTNA_RELAY_LISTEN")); if listen == "" { listen = "127.0.0.1:9100" }
-	r := &relay{key:key, gateways:map[string]*gateway{}, used:map[string]int64{}, startedAt:time.Now().UTC(), upgrader:websocket.Upgrader{CheckOrigin: func(*http.Request) bool { return true }, ReadBufferSize:32*1024, WriteBufferSize:32*1024}}
+	r := &relay{key:key, gateways:map[string]*gateway{}, used:map[string]int64{}, startedAt:time.Now().UTC(), upgrader:websocket.Upgrader{CheckOrigin: relayOriginAllowed, ReadBufferSize:32*1024, WriteBufferSize:32*1024}}
 	logs := logbuffer.New(filepath.Join(dataDir(), "runtime-logs.jsonl"))
 	record := func(severity, eventType, message string) { if err:=logs.Add(logbuffer.Event{Severity:severity,EventType:eventType,Message:message,OccurredAt:time.Now().UTC()});err!=nil{log.Printf("relay log queue failed: %v",err)} }
 	record("info", "relay.started", "Relay ZTNA iniciado na versão "+version)
@@ -166,8 +166,17 @@ func boolEnv(key string, fallback bool) bool { value:=strings.TrimSpace(os.Geten
 
 func (r *relay) upgrade(w http.ResponseWriter, req *http.Request) (*websocket.Conn, tunnel.Ticket, error) {
 	conn, err := r.upgrader.Upgrade(w, req, nil); if err != nil { return nil, tunnel.Ticket{}, err }
-	_ = conn.SetReadDeadline(time.Now().Add(15*time.Second)); var h hello; if err := conn.ReadJSON(&h); err != nil { conn.Close(); return nil, tunnel.Ticket{}, err }; _ = conn.SetReadDeadline(time.Time{})
+	conn.SetReadLimit(4 * 1024 * 1024)
+	_ = conn.SetReadDeadline(time.Now().Add(15*time.Second))
+	conn.SetPongHandler(func(string) error { return conn.SetReadDeadline(time.Now().Add(90*time.Second)) })
+	var h hello; if err := conn.ReadJSON(&h); err != nil { conn.Close(); return nil, tunnel.Ticket{}, err }
+	_ = conn.SetReadDeadline(time.Now().Add(90*time.Second))
 	t, err := tunnel.VerifyTicket(h.Ticket, r.key, time.Now()); if err != nil { conn.Close(); return nil, tunnel.Ticket{}, err }; return conn, t, nil
+}
+
+func relayOriginAllowed(req *http.Request) bool {
+	origin := strings.TrimSpace(req.Header.Get("Origin"))
+	return origin == "" || origin == "https://ztna.iwebit.app"
 }
 func (r *relay) gatewayHandler(w http.ResponseWriter, req *http.Request) {
 	conn, ticket, err := r.upgrade(w, req); if err != nil || ticket.Role != "gateway" { if conn != nil { conn.Close() }; return }
