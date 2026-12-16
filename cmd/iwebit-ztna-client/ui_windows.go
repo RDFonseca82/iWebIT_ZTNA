@@ -244,19 +244,28 @@ type companySelectionItem struct {
 	Status      string `json:"status"`
 }
 
+func displayCompanyName(company bootstrap.CompanyRegistration) string {
+	name := strings.TrimSpace(company.CompanyName)
+	legacy := "Empresa " + strings.TrimSpace(company.IdSync)
+	if strings.EqualFold(name, legacy) {
+		name = ""
+	}
+	if name == "" {
+		name = strings.TrimSpace(company.GatewayName)
+	}
+	if name == "" {
+		name = "Empresa registada"
+	}
+	return name
+}
+
 func companySelectionItems(companies []bootstrap.CompanyRegistration) []companySelectionItem {
 	items := make([]companySelectionItem, 0, len(companies))
 	for index, company := range companies {
 		if !company.LoginAvailable || strings.TrimSpace(company.GatewayName) == "" {
 			continue
 		}
-		name := strings.TrimSpace(company.CompanyName)
-		if name == "" {
-			name = strings.TrimSpace(company.GatewayName)
-		}
-		if name == "" {
-			name = "Empresa registada"
-		}
+		name := displayCompanyName(company)
 		items = append(items, companySelectionItem{
 			Index: index, Name: name, IdSync: company.IdSync,
 			GatewayName: company.GatewayName, Status: company.Status,
@@ -280,13 +289,7 @@ func selectCompany(companies []bootstrap.CompanyRegistration) (int, string, erro
 		if !company.LoginAvailable || strings.TrimSpace(company.GatewayName) == "" {
 			continue
 		}
-		name := strings.TrimSpace(company.CompanyName)
-		if name == "" {
-			name = strings.TrimSpace(company.GatewayName)
-		}
-		if name == "" {
-			name = "Empresa registada"
-		}
+		name := displayCompanyName(company)
 		items = append(items, companySelectionItem{
 			Index: index, Name: name, IdSync: company.IdSync,
 			GatewayName: company.GatewayName, Status: company.Status,
