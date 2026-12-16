@@ -1,2 +1,2 @@
-version=v0.1.50
-Make Terminar sessão immediate and non-blocking; cleanup continues in background.
+version=v0.1.51
+Move Terminar sessão fully outside the WebView2 RPC callback and defer the UI action.
