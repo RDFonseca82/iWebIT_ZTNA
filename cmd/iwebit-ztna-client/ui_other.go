@@ -35,6 +35,8 @@ func selectCompany([]bootstrap.CompanyRegistration) (int, string, error) {
 	return -1, "", fmt.Errorf("a seleção de empresas só está disponível no agente Windows")
 }
 
+func discardReusableCompanyWindow() {}
+
 
 // The desktop client is Windows-only.  Keep the shared control flow buildable
 // for Linux tooling without attempting to render a local graphical dialog.
