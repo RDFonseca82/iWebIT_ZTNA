@@ -290,19 +290,19 @@ func runAuthConsole(ctx context.Context, client *controlplane.UserClient, idSync
 		return nil
 	}); err != nil { return empty, err }
 	if err := window.Bind("terminateSession", func() (bool, error) {
-		// The WebView2 RPC callback must do no UI/COM work. Some WebView2
-		// runtimes deadlock when Dispatch/Navigate is called before the RPC
-		// response has been returned to JavaScript.
-		currentSession = controlplane.UserSession{}
-		currentEndpoints = nil
-		dashboardGateway = ""
+		// Keep the RPC callback completely non-blocking. WebView2 invokes bound
+		// functions on its STA thread; touching COM/UI or waiting for logout
+		// from this callback can deadlock the renderer and produce “Não responde”.
 		go func() {
-			time.Sleep(75 * time.Millisecond)
+			time.Sleep(150 * time.Millisecond)
+			currentSession = controlplane.UserSession{}
+			currentEndpoints = nil
+			dashboardGateway = ""
 			setPage("login", "Sessão terminada. A preparar uma nova sessão segura…")
-			_ = client.Logout(context.Background())
 			if terminate != nil {
-				terminate()
+				go terminate()
 			}
+			go func() { _ = client.Logout(context.Background()) }()
 		}()
 		return true, nil
 	}); err != nil { return empty, err }
@@ -626,7 +626,7 @@ func showConnectionDashboardWindow(gatewayName string, endpoints []tunnel.Endpoi
 }
 
 func webDashboardHTML(gatewayName, endpointJSON string) string {
-	return webPage("iWebIT ZTNA", fmt.Sprintf(`<main class="app"><header><div class="brand"><span class="mark">i</span><span>iWebIT <b>ZTNA</b></span></div><button class="secondary compact" onclick="terminateSession()">Terminar sessão</button></header><section class="hero"><div class="status success"></div><div><span class="eyebrow">SESSÃO AUTENTICADA</span><h1>Aplicações disponíveis</h1><p>Ligado à gateway <b>%s</b>. Cada túnel é validado quando abre a aplicação; uma falha não bloqueia as restantes.</p></div></section><section><div class="section-title"><h2>Aplicações disponíveis</h2><span>Os túneis são estabelecidos apenas quando necessário</span></div><div id="apps" class="cards"></div></section><footer><span>MFA validado · Os túneis terminam ao fechar sessão ou por inatividade.</span></footer></main><script>const apps=%s;const root=document.getElementById('apps');apps.forEach((app,index)=>{const rdp=Number(app.TargetPort)===3389;const card=document.createElement('article');card.className='card';card.innerHTML='<div class="card-icon">'+(rdp?'▣':'◉')+'</div><div class="card-body"><h3></h3><p></p><code></code></div><button></button>';card.querySelector('h3').textContent=app.Name;card.querySelector('p').textContent=rdp?'Ambiente de Trabalho Remoto protegido':String(app.Protocol||'TCP').toUpperCase()+' protegido';card.querySelector('code').textContent=app.Address;const button=card.querySelector('button');button.textContent=rdp?'Abrir RDP':'Abrir aplicação';button.onclick=async()=>{try{button.disabled=true;const response=await openApplication(index);document.getElementById('toast').textContent=response;document.getElementById('toast').className='toast show'}catch(error){document.getElementById('toast').textContent=error.message||'Não foi possível abrir a aplicação.';document.getElementById('toast').className='toast show error'}finally{setTimeout(()=>document.getElementById('toast').className='toast',4200);button.disabled=false}};root.appendChild(card)});</script><div id="toast" class="toast"></div>`, html.EscapeString(gatewayName), endpointJSON))
+	return webPage("iWebIT ZTNA", fmt.Sprintf(`<main class="app"><header><div class="brand"><span class="mark">i</span><span>iWebIT <b>ZTNA</b></span></div><button class="secondary compact" onclick="this.disabled=true;this.textContent='A terminar sessão…';setTimeout(()=>{try{terminateSession()}catch(e){}},120)">Terminar sessão</button></header><section class="hero"><div class="status success"></div><div><span class="eyebrow">SESSÃO AUTENTICADA</span><h1>Aplicações disponíveis</h1><p>Ligado à gateway <b>%s</b>. Cada túnel é validado quando abre a aplicação; uma falha não bloqueia as restantes.</p></div></section><section><div class="section-title"><h2>Aplicações disponíveis</h2><span>Os túneis são estabelecidos apenas quando necessário</span></div><div id="apps" class="cards"></div></section><footer><span>MFA validado · Os túneis terminam ao fechar sessão ou por inatividade.</span></footer></main><script>const apps=%s;const root=document.getElementById('apps');apps.forEach((app,index)=>{const rdp=Number(app.TargetPort)===3389;const card=document.createElement('article');card.className='card';card.innerHTML='<div class="card-icon">'+(rdp?'▣':'◉')+'</div><div class="card-body"><h3></h3><p></p><code></code></div><button></button>';card.querySelector('h3').textContent=app.Name;card.querySelector('p').textContent=rdp?'Ambiente de Trabalho Remoto protegido':String(app.Protocol||'TCP').toUpperCase()+' protegido';card.querySelector('code').textContent=app.Address;const button=card.querySelector('button');button.textContent=rdp?'Abrir RDP':'Abrir aplicação';button.onclick=async()=>{try{button.disabled=true;const response=await openApplication(index);document.getElementById('toast').textContent=response;document.getElementById('toast').className='toast show'}catch(error){document.getElementById('toast').textContent=error.message||'Não foi possível abrir a aplicação.';document.getElementById('toast').className='toast show error'}finally{setTimeout(()=>document.getElementById('toast').className='toast',4200);button.disabled=false}};root.appendChild(card)});</script><div id="toast" class="toast"></div>`, html.EscapeString(gatewayName), endpointJSON))
 }
 
 func webPage(title, body string) string {
