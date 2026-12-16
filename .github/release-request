@@ -1,2 +1,2 @@
-version=v0.1.67
-Use a software WebView2 compositor fallback and immediate loading document to prevent black windows.
+version=v0.1.68
+Use a clean versioned WebView2 profile so corrupted older caches cannot keep the console black.
