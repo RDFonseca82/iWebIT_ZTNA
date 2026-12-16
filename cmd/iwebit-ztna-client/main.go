@@ -367,20 +367,28 @@ func main() {
 				log.Println("password ZTNA alterada com sucesso")
 			}
 		case <-quitAgent:
-			_ = client.Logout(context.Background())
+			if client != nil {
+				_ = client.Logout(context.Background())
+			}
 			if activeTunnels != nil {
 				activeTunnels.Close()
 			}
 			states <- tray.State{Mode: tray.Inactive, Message: "ZTNA desligado."}
 			return
 		case <-ctx.Done():
-			_ = client.Logout(context.Background())
+			if client != nil {
+				_ = client.Logout(context.Background())
+			}
 			if activeTunnels != nil {
 				activeTunnels.Close()
 			}
 			states <- tray.State{Mode: tray.Inactive, Message: "ZTNA desligado."}
 			return
 		case <-ticker.C:
+			if !sessionActive {
+				companies, loginAvailable = refreshRegisteredCompanies(ctx, baseURL, companies, version)
+				states <- tray.State{Mode: tray.Pending, Message: "Escolha a empresa no agente iWebIT ZTNA.", LoginAvailable: loginAvailable, OpenAvailable: true}
+			}
 			if sessionActive {
 				config, configErr := client.Config(ctx)
 				if configErr != nil {
