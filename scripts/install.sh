@@ -60,9 +60,18 @@ curl --fail --silent --show-error -L "$BASE_URL/checksums.txt" -o "$TMP_DIR/chec
   printf '%s\n' "$CHECKSUM_LINE" | sed 's#  dist/#  #' | sha256sum -c -
 )
 
-install -d -m 0750 /etc/iwebit-ztna /var/lib/iwebit-ztna
+SERVICE_USER="iwebit-ztna"
+if ! getent group "$SERVICE_USER" >/dev/null 2>&1; then
+  groupadd --system "$SERVICE_USER"
+fi
+if ! id -u "$SERVICE_USER" >/dev/null 2>&1; then
+  useradd --system --gid "$SERVICE_USER" --home-dir /var/lib/iwebit-ztna --shell /usr/sbin/nologin "$SERVICE_USER"
+fi
+install -d -o root -g "$SERVICE_USER" -m 0750 /etc/iwebit-ztna
+install -d -o "$SERVICE_USER" -g "$SERVICE_USER" -m 0750 /var/lib/iwebit-ztna
+chown -R "$SERVICE_USER:$SERVICE_USER" /var/lib/iwebit-ztna
 tar -xzf "$TMP_DIR/$ASSET" -C "$TMP_DIR"
-install -m 0755 "$TMP_DIR/iwebit-ztna" /usr/bin/iwebit-ztna
+install -o root -g root -m 0755 "$TMP_DIR/iwebit-ztna" /usr/bin/iwebit-ztna
 
 cat > /etc/systemd/system/iwebit-ztna.service <<'UNIT'
 [Unit]
@@ -75,12 +84,24 @@ Type=simple
 ExecStart=/usr/bin/iwebit-ztna
 Restart=always
 RestartSec=10
-User=root
+User=iwebit-ztna
+Group=iwebit-ztna
+UMask=0077
 NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
 ProtectSystem=strict
 ProtectHome=true
-PrivateTmp=true
-ReadWritePaths=/var/lib/iwebit-ztna /etc/iwebit-ztna
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+AmbientCapabilities=
+ReadWritePaths=/var/lib/iwebit-ztna
 EnvironmentFile=-/etc/iwebit-ztna/agent.env
 
 [Install]
@@ -89,7 +110,8 @@ UNIT
 
 printf 'IWEBIT_ZTNA_CONTROL_PLANE_URL=%s\nIWEBIT_ZTNA_ID_SYNC=%s\nIWEBIT_ZTNA_ENROLLMENT_TOKEN=%s\n' \
   "$CONTROL_PLANE_URL" "$ID_SYNC" "$ENROLLMENT_TOKEN" > /etc/iwebit-ztna/agent.env
-chmod 0600 /etc/iwebit-ztna/agent.env
+chown root:"$SERVICE_USER" /etc/iwebit-ztna/agent.env
+chmod 0640 /etc/iwebit-ztna/agent.env
 
 systemctl daemon-reload
 curl --fail --silent --show-error -L \
