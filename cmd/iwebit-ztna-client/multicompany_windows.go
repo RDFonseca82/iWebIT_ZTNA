@@ -28,7 +28,7 @@ func loadRegisteredCompanies() ([]bootstrap.CompanyRegistration, error) {
     }
     company := bootstrap.CompanyRegistration{
         IdSync: idSync, AgentKey: agentKey, AgentSecret: agentSecret,
-        CompanyName: "Empresa " + idSync,
+        CompanyName: "Empresa registada",
     }
     companies = []bootstrap.CompanyRegistration{company}
     if err := bootstrap.SaveCompanies(companies); err != nil {
@@ -69,7 +69,7 @@ func refreshRegisteredCompanies(ctx context.Context, baseURL string, companies [
         companies[i].LoginAvailable = status.LoginAvailable && status.Status == "active" && companies[i].GatewayName != ""
         companies[i].Message = status.Message
         if companies[i].CompanyName == "" {
-            companies[i].CompanyName = "Empresa " + companies[i].IdSync
+            companies[i].CompanyName = "Empresa registada"
         }
         if companies[i].LoginAvailable {
             anyActive = true
@@ -93,7 +93,7 @@ func registerCompanyEnrollment(ctx context.Context, baseURL, idSync, version str
         LoginAvailable: false,
     }
     if company.CompanyName == "" {
-        company.CompanyName = "Empresa " + idSync
+        company.CompanyName = "Empresa registada"
     }
     return company, nil
 }
