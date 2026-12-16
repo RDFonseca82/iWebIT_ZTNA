@@ -31,14 +31,13 @@ func ensureConfiguredIdSync() (string, error) {
 
 func showConnectionDashboard(string, []tunnel.Endpoint, sessionTermination) {}
 
-func selectCompany([]bootstrap.CompanyRegistration) (int, string, error) {
+func selectCompany(context.Context, string, []bootstrap.CompanyRegistration, string) (int, string, error) {
 	return -1, "", fmt.Errorf("a seleção de empresas só está disponível no agente Windows")
 }
 
 func discardReusableCompanyWindow() {}
 
 func setCompanySwitchHandler(func(int) (string, *controlplane.UserClient, error)) {}
-
 
 // The desktop client is Windows-only.  Keep the shared control flow buildable
 // for Linux tooling without attempting to render a local graphical dialog.
@@ -49,15 +48,25 @@ func showNativeError(string, string) {}
 func runAuthConsole(ctx context.Context, client *controlplane.UserClient, idSync string, _ dashboardSetup, _ sessionTermination) (controlplane.UserSession, error) {
 	var empty controlplane.UserSession
 	username, password, err := collectStartupCredentials(idSync)
-	if err != nil { return empty, err }
+	if err != nil {
+		return empty, err
+	}
 	login, err := client.Login(ctx, username, password)
-	if err != nil { return empty, err }
-	if !login.MFARequired { return empty, fmt.Errorf("o Portal não exigiu MFA; o acesso por password isolada foi recusado") }
+	if err != nil {
+		return empty, err
+	}
+	if !login.MFARequired {
+		return empty, fmt.Errorf("o Portal não exigiu MFA; o acesso por password isolada foi recusado")
+	}
 	if login.Method == "sms" {
-		if err := client.RequestSMS(ctx, login.ChallengeToken); err != nil { return empty, err }
+		if err := client.RequestSMS(ctx, login.ChallengeToken); err != nil {
+			return empty, err
+		}
 	}
 	code, err := collectMFACode(login.Method)
-	if err != nil { return empty, err }
+	if err != nil {
+		return empty, err
+	}
 	return client.VerifyMFA(ctx, login.ChallengeToken, strings.TrimSpace(code))
 }
 
@@ -93,7 +102,6 @@ func collectPasswordChange() (string, string, string, error) {
 	confirmation, err := readSecret("Confirmar nova password: ")
 	return current, next, confirmation, err
 }
-
 
 // prepareCompanyReconfiguration is implemented by the Windows desktop client.
 func prepareCompanyReconfiguration() error {

@@ -15,6 +15,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 	"unsafe"
@@ -276,7 +277,7 @@ func companySelectionItems(companies []bootstrap.CompanyRegistration) []companyS
 	return items
 }
 
-func selectCompany(companies []bootstrap.CompanyRegistration) (int, string, error) {
+func selectCompany(ctx context.Context, baseURL string, companies []bootstrap.CompanyRegistration, agentVersion string) (int, string, error) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	comCleanup, comErr := initializeWebViewCOM()
@@ -293,19 +294,21 @@ func selectCompany(companies []bootstrap.CompanyRegistration) (int, string, erro
 	if window == nil {
 		return -1, "", errors.New("WebView2 não está disponível")
 	}
-	items := make([]companySelectionItem, 0, len(companies))
-	for index, company := range companies {
-		if !company.LoginAvailable || strings.TrimSpace(company.GatewayName) == "" {
-			continue
-		}
-		name := displayCompanyName(company)
-		items = append(items, companySelectionItem{
-			Index: index, Name: name, IdSync: company.IdSync,
-			GatewayName: company.GatewayName, Status: company.Status,
-		})
+	var companiesMu sync.RWMutex
+	currentCompanies := append([]bootstrap.CompanyRegistration(nil), companies...)
+	buildItems := func() []companySelectionItem {
+		companiesMu.RLock()
+		defer companiesMu.RUnlock()
+		return companySelectionItems(currentCompanies)
 	}
 	completed := make(chan choice, 1)
 	var once sync.Once
+	var windowClosed atomic.Bool
+	refreshStop := make(chan struct{})
+	defer func() {
+		windowClosed.Store(true)
+		close(refreshStop)
+	}()
 	finish := func(value choice) {
 		once.Do(func() {
 			completed <- value
@@ -316,7 +319,10 @@ func selectCompany(companies []bootstrap.CompanyRegistration) (int, string, erro
 		})
 	}
 	if err := window.Bind("chooseCompany", func(index int) (bool, error) {
-		if index < 0 || index >= len(companies) || !companies[index].LoginAvailable {
+		companiesMu.RLock()
+		valid := index >= 0 && index < len(currentCompanies) && currentCompanies[index].LoginAvailable
+		companiesMu.RUnlock()
+		if !valid {
 			return false, errors.New("esta empresa ainda não tem uma gateway ativa")
 		}
 		go finish(choice{index: index})
@@ -343,7 +349,39 @@ func selectCompany(companies []bootstrap.CompanyRegistration) (int, string, erro
 	if err := bindAgentUpdateActions(window); err != nil {
 		return -1, "", err
 	}
-	renderWebViewHTML(window, companySelectionHTML(items))
+	renderWebViewHTML(window, companySelectionHTML(buildItems()))
+	// Refresh every 30 seconds while the administrator associates a newly
+	// enrolled agent with a gateway. Network work stays off the WebView thread.
+	go func() {
+		ticker := time.NewTicker(30 * time.Second)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-refreshStop:
+				return
+			case <-ticker.C:
+				if windowClosed.Load() {
+					return
+				}
+				companiesMu.RLock()
+				snapshot := append([]bootstrap.CompanyRegistration(nil), currentCompanies...)
+				companiesMu.RUnlock()
+				updated, _ := refreshRegisteredCompanies(ctx, baseURL, snapshot, agentVersion)
+				companiesMu.Lock()
+				currentCompanies = append([]bootstrap.CompanyRegistration(nil), updated...)
+				companiesMu.Unlock()
+				if windowClosed.Load() {
+					return
+				}
+				page := companySelectionHTML(buildItems())
+				window.Dispatch(func() {
+					if !windowClosed.Load() {
+						window.SetHtml(page)
+					}
+				})
+			}
+		}
+	}()
 	window.Run()
 	select {
 	case value := <-completed:
@@ -351,9 +389,19 @@ func selectCompany(companies []bootstrap.CompanyRegistration) (int, string, erro
 			window.Destroy()
 			return value.index, value.idSync, value.err
 		}
+		// A new IdSync registration does not continue directly to login. Close
+		// this selector completely and let the tray reopen a fresh selector
+		// after the administrator associates the gateway. Reusing the window
+		// here can leave a destroyed WebView2 handle in the next tray action.
+		if strings.TrimSpace(value.idSync) != "" {
+			window.Destroy()
+			return value.index, value.idSync, value.err
+		}
 		// The next authentication stage reuses this exact WebView2 instance.
 		reusableCompanyWindow = window
-		reusableCompanyList = append([]bootstrap.CompanyRegistration(nil), companies...)
+		companiesMu.RLock()
+		reusableCompanyList = append([]bootstrap.CompanyRegistration(nil), currentCompanies...)
+		companiesMu.RUnlock()
 		return value.index, value.idSync, value.err
 	default:
 		window.Destroy()

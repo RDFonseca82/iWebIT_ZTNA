@@ -243,9 +243,6 @@ func main() {
 	}
 
 	refreshStatus()
-	if len(companies) == 0 {
-		go showNativeNotice("iWebIT ZTNA", "Registe uma empresa no agente para começar.")
-	}
 
 	handleOpen := func() {
 		if sessionActive && len(activeEndpoints) > 0 {
@@ -265,12 +262,17 @@ func main() {
 			lastWindowClosedAt = time.Now()
 			return
 		}
-		selectedIndex, newIdSync, selectionErr := selectCompany(companies)
+		selectedIndex, newIdSync, selectionErr := selectCompany(ctx, baseURL, companies, version)
 		if selectionErr != nil {
 			return
 		}
+		if strings.TrimSpace(newIdSync) == "" {
+			// The selector can discover a company while it is open. Reload the
+			// persisted registry before resolving its returned index.
+			companies, _ = loadRegisteredCompanies()
+			companies, _ = refreshRegisteredCompanies(ctx, baseURL, companies, version)
+		}
 		if strings.TrimSpace(newIdSync) != "" {
-			discardReusableCompanyWindow()
 			company, enrollmentErr := registerCompanyEnrollment(ctx, baseURL, strings.TrimSpace(newIdSync), version)
 			if enrollmentErr != nil {
 				record("error", "agent.company_registration_failed", enrollmentErr.Error())
@@ -428,11 +430,10 @@ func main() {
 		case <-openExisting:
 			handleOpen()
 		case <-reconfigureCompany:
-			_, newIdSync, selectionErr := selectCompany(companies)
+			_, newIdSync, selectionErr := selectCompany(ctx, baseURL, companies, version)
 			if selectionErr != nil || strings.TrimSpace(newIdSync) == "" {
 				continue
 			}
-			discardReusableCompanyWindow()
 			company, enrollmentErr := registerCompanyEnrollment(ctx, baseURL, strings.TrimSpace(newIdSync), version)
 			if enrollmentErr != nil {
 				record("error", "agent.company_registration_failed", enrollmentErr.Error())
