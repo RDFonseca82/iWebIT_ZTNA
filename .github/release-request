@@ -1,2 +1,2 @@
-version=v0.1.54
-Prevent nil Portal client panic before a multi-company selection.
+version=v0.1.55
+Reuse one WebView from company selection through login, MFA and dashboard; improve selector layout and labels.
