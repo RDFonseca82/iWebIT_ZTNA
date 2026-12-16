@@ -1,2 +1,2 @@
-version=v0.1.71
-Avoid dispatching UI work inside the WebView callback during IdSync enrollment.
+version=v0.1.72
+Harden relay WebSockets, block restricted application targets, and run gateway as a restricted system user.
