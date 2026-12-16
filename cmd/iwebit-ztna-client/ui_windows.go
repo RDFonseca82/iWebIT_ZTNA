@@ -244,6 +244,27 @@ type companySelectionItem struct {
 	Status      string `json:"status"`
 }
 
+func companySelectionItems(companies []bootstrap.CompanyRegistration) []companySelectionItem {
+	items := make([]companySelectionItem, 0, len(companies))
+	for index, company := range companies {
+		if !company.LoginAvailable || strings.TrimSpace(company.GatewayName) == "" {
+			continue
+		}
+		name := strings.TrimSpace(company.CompanyName)
+		if name == "" {
+			name = strings.TrimSpace(company.GatewayName)
+		}
+		if name == "" {
+			name = "Empresa registada"
+		}
+		items = append(items, companySelectionItem{
+			Index: index, Name: name, IdSync: company.IdSync,
+			GatewayName: company.GatewayName, Status: company.Status,
+		})
+	}
+	return items
+}
+
 func selectCompany(companies []bootstrap.CompanyRegistration) (int, string, error) {
 	type choice struct {
 		index   int
@@ -429,7 +450,7 @@ func runAuthConsole(ctx context.Context, client *controlplane.UserClient, idSync
 		// Dispatching after the RPC reply avoids blocking WebView2's STA thread.
 		go func() {
 			time.Sleep(60 * time.Millisecond)
-			window.Dispatch(func() { window.SetHtml(companySelectionHTML(reusableCompanyList)) })
+			window.Dispatch(func() { window.SetHtml(companySelectionHTML(companySelectionItems(reusableCompanyList))) })
 		}()
 		return nil
 	})
