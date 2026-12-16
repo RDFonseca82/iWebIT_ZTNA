@@ -171,7 +171,21 @@ func (r *relay) upgrade(w http.ResponseWriter, req *http.Request) (*websocket.Co
 	conn.SetPongHandler(func(string) error { return conn.SetReadDeadline(time.Now().Add(90*time.Second)) })
 	var h hello; if err := conn.ReadJSON(&h); err != nil { conn.Close(); return nil, tunnel.Ticket{}, err }
 	_ = conn.SetReadDeadline(time.Now().Add(90*time.Second))
-	t, err := tunnel.VerifyTicket(h.Ticket, r.key, time.Now()); if err != nil { conn.Close(); return nil, tunnel.Ticket{}, err }; return conn, t, nil
+	t, err := tunnel.VerifyTicket(h.Ticket, r.key, time.Now()); if err != nil { conn.Close(); return nil, tunnel.Ticket{}, err }
+	startKeepalive(conn)
+	return conn, t, nil
+}
+
+func startKeepalive(conn *websocket.Conn) {
+	go func() {
+		ticker := time.NewTicker(30 * time.Second)
+		defer ticker.Stop()
+		for range ticker.C {
+			if err := conn.WriteControl(websocket.PingMessage, nil, time.Now().Add(5*time.Second)); err != nil {
+				return
+			}
+		}
+	}()
 }
 
 func relayOriginAllowed(req *http.Request) bool {
