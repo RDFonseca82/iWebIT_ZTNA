@@ -51,6 +51,7 @@
     <ComponentGroup Id="AgentFiles" Directory="ZTNAFOLDER">
       <Component Id="AgentExecutable" Guid="*">
         <File Id="AgentExecutableFile" Source="$(var.AgentExe)" KeyPath="yes" />
+        <File Id="AgentIconFile" Source="internal\tray\assets\iwebit-ztna.ico" />
       </Component>
     </ComponentGroup>
 
