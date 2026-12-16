@@ -1,2 +1,2 @@
-version=v0.1.55
-Reuse one WebView from company selection through login, MFA and dashboard; improve selector layout and labels.
+version=v0.1.56
+Return login and MFA cancel to the same company selector WebView and improve company labels.
