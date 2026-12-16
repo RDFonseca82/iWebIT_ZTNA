@@ -33,6 +33,7 @@ type AgentEnrollment struct {
 // is still pending administrator approval.
 type AgentStatus struct {
 	Status         string `json:"status"`
+	CompanyName    string `json:"company_name"`
 	GatewayName    string `json:"gateway_name"`
 	LoginAvailable bool   `json:"login_available"`
 	Message        string `json:"message"`
