@@ -29,6 +29,33 @@ type AgentEnrollment struct {
 	Status       string `json:"status"`
 }
 
+func (e *AgentEnrollment) UnmarshalJSON(data []byte) error {
+	type alias AgentEnrollment
+	var raw struct {
+		alias
+		CompanyNameCamel string `json:"companyName"`
+		Company         any    `json:"company"`
+		Organization    string `json:"organization_name"`
+	}
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+	*e = AgentEnrollment(raw.alias)
+	if strings.TrimSpace(e.CompanyName) == "" {
+		e.CompanyName = strings.TrimSpace(raw.CompanyNameCamel)
+	}
+	if strings.TrimSpace(e.CompanyName) == "" {
+		if value, ok := raw.Company.(string); ok { e.CompanyName = strings.TrimSpace(value) }
+		if value, ok := raw.Company.(map[string]any); ok {
+			if name, ok := value["name"].(string); ok { e.CompanyName = strings.TrimSpace(name) }
+		}
+	}
+	if strings.TrimSpace(e.CompanyName) == "" {
+		e.CompanyName = strings.TrimSpace(raw.Organization)
+	}
+	return nil
+}
+
 // AgentStatus is deliberately limited to operational state. It contains no
 // gateway address, secret or policy data and can safely be read while an agent
 // is still pending administrator approval.
@@ -38,6 +65,39 @@ type AgentStatus struct {
 	GatewayName    string `json:"gateway_name"`
 	LoginAvailable bool   `json:"login_available"`
 	Message        string `json:"message"`
+}
+
+func (s *AgentStatus) UnmarshalJSON(data []byte) error {
+	type alias AgentStatus
+	var raw struct {
+		alias
+		CompanyNameCamel string            `json:"companyName"`
+		Company         any               `json:"company"`
+		Organization    string            `json:"organization_name"`
+		CompanyObject   map[string]any     `json:"company_object"`
+	}
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+	*s = AgentStatus(raw.alias)
+	if strings.TrimSpace(s.CompanyName) == "" {
+		s.CompanyName = strings.TrimSpace(raw.CompanyNameCamel)
+	}
+	if strings.TrimSpace(s.CompanyName) == "" {
+		if value, ok := raw.Company.(string); ok { s.CompanyName = strings.TrimSpace(value) }
+		if value, ok := raw.Company.(map[string]any); ok {
+			if name, ok := value["name"].(string); ok { s.CompanyName = strings.TrimSpace(name) }
+		}
+	}
+	if strings.TrimSpace(s.CompanyName) == "" {
+		s.CompanyName = strings.TrimSpace(raw.Organization)
+	}
+	if strings.TrimSpace(s.CompanyName) == "" && raw.CompanyObject != nil {
+		if value, ok := raw.CompanyObject["name"].(string); ok {
+			s.CompanyName = strings.TrimSpace(value)
+		}
+	}
+	return nil
 }
 
 type UserLoginResponse struct {
