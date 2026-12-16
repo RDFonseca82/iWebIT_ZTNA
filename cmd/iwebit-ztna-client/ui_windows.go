@@ -29,6 +29,8 @@ import (
 
 const coinitApartmentThreaded = 0x2
 
+var reusableCompanyWindow webview2.WebView
+
 var (
 	webViewOle32          = windows.NewLazySystemDLL("ole32.dll")
 	webViewCoInitializeEx = webViewOle32.NewProc("CoInitializeEx")
@@ -242,11 +244,10 @@ func selectCompany(companies []bootstrap.CompanyRegistration) (int, string, erro
 		idSync  string
 		err     error
 	}
-	window := newWebWindow("iWebIT ZTNA — escolher empresa", 760, 560)
+	window := newWebWindow("iWebIT ZTNA — escolher empresa", 760, 680)
 	if window == nil {
 		return -1, "", errors.New("WebView2 não está disponível")
 	}
-	defer window.Destroy()
 	items := make([]companySelectionItem, 0, len(companies))
 	for index, company := range companies {
 		if !company.LoginAvailable || strings.TrimSpace(company.GatewayName) == "" {
@@ -301,15 +302,22 @@ func selectCompany(companies []bootstrap.CompanyRegistration) (int, string, erro
 	window.Run()
 	select {
 	case value := <-completed:
+		if value.err != nil || (value.index < 0 && strings.TrimSpace(value.idSync) == "") {
+			window.Destroy()
+			return value.index, value.idSync, value.err
+		}
+		// The next authentication stage reuses this exact WebView2 instance.
+		reusableCompanyWindow = window
 		return value.index, value.idSync, value.err
 	default:
+		window.Destroy()
 		return -1, "", errors.New("a janela de seleção de empresa foi fechada")
 	}
 }
 
 func companySelectionHTML(items []companySelectionItem) string {
 	payload, _ := json.Marshal(items)
-	template := `<main class="app"><header><div class="brand"><span class="mark">i</span><span>iWebIT <b>ZTNA</b></span></div><button class="secondary compact" onclick="cancelCompanySelection()">Fechar</button></header><section class="hero"><div class="status success"></div><div><span class="eyebrow">ACESSO MULTIEMPRESA</span><h1>Escolha a empresa</h1><p>Selecione uma empresa com gateway ativa. As restantes ficam protegidas até serem associadas no Portal.</p></div></section><section><div class="section-title"><h2>Empresas disponíveis</h2><span id="hint"></span></div><div id="companies" class="cards"></div><div class="register"><h2>Registar nova empresa</h2><p>Adicione outro IdSync a este computador. O administrador terá de associar o agente a uma gateway antes do login.</p><div class="register-row"><input id="idsync" placeholder="IdSync da empresa"><button onclick="registerNew()">Registar IdSync</button></div></div></section></main><script>const items=%s;const root=document.getElementById('companies');const hint=document.getElementById('hint');if(!items.length){hint.textContent='Nenhuma gateway ativa';root.innerHTML='<div class="card"><div class="card-body"><h3>Ainda não existem empresas disponíveis</h3><p>Registe um IdSync ou aguarde a associação de uma gateway pelo administrador.</p></div></div>'}else{items.forEach(item=>{const card=document.createElement('article');card.className='card';card.innerHTML='<div class="card-icon">◉</div><div class="card-body"><h3></h3><p></p><code></code></div><button>Entrar</button>';card.querySelector('h3').textContent=item.name;card.querySelector('p').textContent='Gateway: '+item.gateway_name;card.querySelector('code').textContent='IdSync: '+item.id_sync;card.querySelector('button').onclick=()=>{card.querySelector('button').disabled=true;chooseCompany(item.index)};root.appendChild(card)})}function registerNew(){const input=document.getElementById('idsync');const value=input.value.trim();if(!value){input.focus();return}registerCompany(value)}</script>`
+	template := `<main class="app"><header><div class="brand"><span class="mark">i</span><span>iWebIT <b>ZTNA</b></span></div><button class="secondary compact" onclick="cancelCompanySelection()">Fechar</button></header><section class="hero"><div class="status success"></div><div><span class="eyebrow">ACESSO MULTIEMPRESA</span><h1>Escolha a empresa</h1><p>Selecione uma empresa com gateway ativa. As restantes ficam protegidas até serem associadas no Portal.</p></div></section><section><div class="section-title"><h2>Empresas disponíveis</h2><span id="hint"></span></div><div id="companies" class="cards"></div><div class="register" style="margin-top:36px;padding:24px 0 0;border-top:1px solid rgba(160,190,230,.16)"><h2>Registar novo agente</h2><p>Adicione outro IdSync a este computador. O administrador terá de associar o agente a uma gateway antes do login.</p><div class="register-row" style="display:flex;gap:12px;align-items:center"><input id="idsync" placeholder="IdSync da empresa"><button onclick="registerNew()">Registar Agente</button></div></div></section></main><script>const items=%s;const root=document.getElementById('companies');const hint=document.getElementById('hint');if(!items.length){hint.textContent='Nenhuma gateway ativa';root.innerHTML='<div class="card"><div class="card-body"><h3>Ainda não existem empresas disponíveis</h3><p>Registe um IdSync ou aguarde a associação de uma gateway pelo administrador.</p></div></div>'}else{items.forEach(item=>{const card=document.createElement('article');card.className='card';card.innerHTML='<div class="card-icon">◉</div><div class="card-body"><h3></h3><p></p></div><button>Entrar</button>';card.querySelector('h3').textContent=item.name;card.querySelector('p').textContent='Gateway: '+item.gateway_name;card.querySelector('button').onclick=()=>{card.querySelector('button').disabled=true;chooseCompany(item.index)};root.appendChild(card)})}function registerNew(){const input=document.getElementById('idsync');const value=input.value.trim();if(!value){input.focus();return}registerCompany(value)}</script>`
 	return webPage("iWebIT ZTNA", fmt.Sprintf(template, string(payload)))
 }
  
@@ -331,7 +339,11 @@ func runAuthConsole(ctx context.Context, client *controlplane.UserClient, idSync
 		if err != nil { return empty, err }
 		return client.VerifyMFA(ctx, login.ChallengeToken, strings.TrimSpace(code))
 	}
-	window := newWebWindow("iWebIT ZTNA — autenticação", 760, 620)
+	window := reusableCompanyWindow
+	reusableCompanyWindow = nil
+	if window == nil {
+		window = newWebWindow("iWebIT ZTNA — autenticação", 760, 620)
+	}
 	if window == nil { return empty, errors.New("WebView2 não está disponível. Defina IWEBIT_ZTNA_WEBVIEW_UI=false para usar o modo de compatibilidade.") }
 	defer window.Destroy()
 	type result struct { session controlplane.UserSession; err error }
