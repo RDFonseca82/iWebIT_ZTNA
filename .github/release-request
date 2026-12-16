@@ -1,2 +1,2 @@
-version=v0.1.69
-Refresh enrolled companies while the selector is open and close registration windows cleanly.
+version=v0.1.70
+Keep IdSync enrollment and pending gateway status inside the single company selector window.
