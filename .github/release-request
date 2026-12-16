@@ -1,2 +1,2 @@
-version=v0.1.52
-Add multi-company selection, per-user IdSync registry, WebView2 icon and safe close cancellation.
+version=v0.1.53
+Preserve automatic MSI IdSync enrollment while adding multi-company selection.
