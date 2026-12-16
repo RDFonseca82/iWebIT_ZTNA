@@ -336,9 +336,6 @@ func selectCompany(ctx context.Context, baseURL string, companies []bootstrap.Co
 		if !registering.CompareAndSwap(false, true) {
 			return false, errors.New("já existe um registo em curso")
 		}
-		window.Dispatch(func() {
-			window.Eval("document.getElementById('hint').textContent=" + jsQuote("A registar o IdSync "+idSync+"…"))
-		})
 		go func() {
 			company, err := registerCompanyEnrollment(ctx, baseURL, idSync, agentVersion)
 			if err == nil {
