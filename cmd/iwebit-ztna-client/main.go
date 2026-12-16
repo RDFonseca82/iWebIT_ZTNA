@@ -343,7 +343,11 @@ func main() {
 
 	for {
 		if time.Since(lastLogFlush) >= 5*time.Minute {
-			if err := runtimeLogs.Flush(ctx, 100, client.Logs); err != nil {
+			if client == nil {
+				// No company has been selected yet. Keep events in the local
+				// buffer; upload starts as soon as an enrolled client exists.
+				lastLogFlush = time.Now()
+			} else if err := runtimeLogs.Flush(ctx, 100, client.Logs); err != nil {
 				log.Printf("runtime log batch upload failed: %v", err)
 			} else {
 				lastLogFlush = time.Now()
