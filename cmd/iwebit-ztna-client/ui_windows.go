@@ -30,6 +30,7 @@ import (
 const coinitApartmentThreaded = 0x2
 
 var reusableCompanyWindow webview2.WebView
+var reusableCompanyList []bootstrap.CompanyRegistration
 
 var (
 	webViewOle32          = windows.NewLazySystemDLL("ole32.dll")
@@ -255,7 +256,10 @@ func selectCompany(companies []bootstrap.CompanyRegistration) (int, string, erro
 		}
 		name := strings.TrimSpace(company.CompanyName)
 		if name == "" {
-			name = "Empresa " + company.IdSync
+			name = strings.TrimSpace(company.GatewayName)
+		}
+		if name == "" {
+			name = "Empresa registada"
 		}
 		items = append(items, companySelectionItem{
 			Index: index, Name: name, IdSync: company.IdSync,
@@ -308,6 +312,7 @@ func selectCompany(companies []bootstrap.CompanyRegistration) (int, string, erro
 		}
 		// The next authentication stage reuses this exact WebView2 instance.
 		reusableCompanyWindow = window
+		reusableCompanyList = append([]bootstrap.CompanyRegistration(nil), companies...)
 		return value.index, value.idSync, value.err
 	default:
 		window.Destroy()
@@ -414,7 +419,15 @@ func runAuthConsole(ctx context.Context, client *controlplane.UserClient, idSync
 		}()
 		return true, nil
 	}); err != nil { return empty, err }
-	_ = window.Bind("cancelConsole", func() error { complete(result{err: errors.New("a janela ZTNA foi fechada")}); return nil })
+	_ = window.Bind("cancelConsole", func() error {
+		// Cancel is a navigation inside the same WebView, not a window close.
+		// Dispatching after the RPC reply avoids blocking WebView2's STA thread.
+		go func() {
+			time.Sleep(60 * time.Millisecond)
+			window.Dispatch(func() { window.SetHtml(companySelectionHTML(reusableCompanyList)) })
+		}()
+		return nil
+	})
 	var challengeToken string
 	var challengeMu sync.RWMutex
 	// Re-registering the method updates the Go callback used by the WebView2 RPC
