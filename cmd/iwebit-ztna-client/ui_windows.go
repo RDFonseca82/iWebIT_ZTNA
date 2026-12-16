@@ -277,6 +277,13 @@ func companySelectionItems(companies []bootstrap.CompanyRegistration) []companyS
 }
 
 func selectCompany(companies []bootstrap.CompanyRegistration) (int, string, error) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	comCleanup, comErr := initializeWebViewCOM()
+	if comErr != nil {
+		return -1, "", comErr
+	}
+	defer comCleanup()
 	type choice struct {
 		index  int
 		idSync string
@@ -436,6 +443,13 @@ func runAuthConsole(ctx context.Context, client *controlplane.UserClient, idSync
 		}
 		return client.VerifyMFA(ctx, login.ChallengeToken, strings.TrimSpace(code))
 	}
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	comCleanup, comErr := initializeWebViewCOM()
+	if comErr != nil {
+		return empty, comErr
+	}
+	defer comCleanup()
 	window := reusableCompanyWindow
 	reusableCompanyWindow = nil
 	if window == nil {
@@ -664,6 +678,13 @@ func browserForm(title, description string, fields []uiField) (map[string]string
 	if strings.EqualFold(os.Getenv("IWEBIT_ZTNA_WEBVIEW_UI"), "false") {
 		return legacyBrowserForm(title, description, fields)
 	}
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	comCleanup, comErr := initializeWebViewCOM()
+	if comErr != nil {
+		return nil, comErr
+	}
+	defer comCleanup()
 
 	type result struct {
 		values map[string]string
@@ -810,6 +831,14 @@ func webFormHTML(title, description string, fields []uiField) string {
 }
 
 func showWebMessage(title, message, icon string) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	comCleanup, comErr := initializeWebViewCOM()
+	if comErr != nil {
+		log.Printf("WebView2 message COM initialization failed: %v", comErr)
+		return
+	}
+	defer comCleanup()
 	window := newWebWindow(title, 520, 310)
 	if window == nil {
 		return
