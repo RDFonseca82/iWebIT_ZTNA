@@ -230,6 +230,7 @@ func main() {
 			return
 		}
 		if strings.TrimSpace(newIdSync) != "" {
+			discardReusableCompanyWindow()
 			company, enrollmentErr := registerCompanyEnrollment(ctx, baseURL, strings.TrimSpace(newIdSync), version)
 			if enrollmentErr != nil {
 				record("error", "agent.company_registration_failed", enrollmentErr.Error())
@@ -364,6 +365,7 @@ func main() {
 			if selectionErr != nil || strings.TrimSpace(newIdSync) == "" {
 				continue
 			}
+			discardReusableCompanyWindow()
 			company, enrollmentErr := registerCompanyEnrollment(ctx, baseURL, strings.TrimSpace(newIdSync), version)
 			if enrollmentErr != nil {
 				record("error", "agent.company_registration_failed", enrollmentErr.Error())
