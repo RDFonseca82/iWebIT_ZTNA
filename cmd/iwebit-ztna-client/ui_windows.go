@@ -343,7 +343,7 @@ func selectCompany(companies []bootstrap.CompanyRegistration) (int, string, erro
 	if err := bindAgentUpdateActions(window); err != nil {
 		return -1, "", err
 	}
-	window.SetHtml(companySelectionHTML(items))
+	renderWebViewHTML(window, companySelectionHTML(items))
 	window.Run()
 	select {
 	case value := <-completed:
@@ -635,7 +635,7 @@ func runAuthConsole(ctx context.Context, client *controlplane.UserClient, idSync
 	}); err != nil {
 		return empty, err
 	}
-	window.SetHtml(authConsoleHTML("login", ""))
+	renderWebViewHTML(window, authConsoleHTML("login", ""))
 	window.Run()
 	select {
 	case value := <-completed:
@@ -724,7 +724,7 @@ func browserForm(title, description string, fields []uiField) (map[string]string
 	}); err != nil {
 		return nil, err
 	}
-	window.SetHtml(webFormHTML(title, description, fields))
+	renderWebViewHTML(window, webFormHTML(title, description, fields))
 	window.Run()
 
 	select {
@@ -809,6 +809,17 @@ func newWebWindow(title string, width, height int) (window webview2.WebView) {
 	return window
 }
 
+// renderWebViewHTML paints immediately and once through the WebView2 message
+// queue. Some runtimes finish creating the Chromium surface only when Run
+// starts; the queued paint prevents an otherwise black native window.
+func renderWebViewHTML(window webview2.WebView, html string) {
+	if window == nil {
+		return
+	}
+	window.SetHtml(html)
+	window.Dispatch(func() { window.SetHtml(html) })
+}
+
 func webFormHTML(title, description string, fields []uiField) string {
 	var inputs strings.Builder
 	for _, field := range fields {
@@ -852,7 +863,7 @@ func showWebMessage(title, message, icon string) {
 	if strings.EqualFold(icon, "Error") {
 		severity = "danger"
 	}
-	window.SetHtml(webPage(title, fmt.Sprintf(`<main class="dialog"><div class="brand"><span class="mark">i</span><span>iWebIT <b>ZTNA</b></span></div><div class="status %s"></div><h1>%s</h1><p>%s</p><div class="actions"><button onclick="closeWindow()">Compreendi</button></div></main>`, severity, html.EscapeString(title), html.EscapeString(message))))
+	renderWebViewHTML(window, webPage(title, fmt.Sprintf(`<main class="dialog"><div class="brand"><span class="mark">i</span><span>iWebIT <b>ZTNA</b></span></div><div class="status %s"></div><h1>%s</h1><p>%s</p><div class="actions"><button onclick="closeWindow()">Compreendi</button></div></main>`, severity, html.EscapeString(title), html.EscapeString(message))))
 	window.Run()
 }
 

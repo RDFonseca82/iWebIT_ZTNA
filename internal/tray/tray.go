@@ -51,7 +51,12 @@ var (
 // IconDataURI exposes the branded ZTNA logo to the native WebView without
 // loading a file or opening a browser/network resource.
 func IconDataURI() string {
-	return "data:image/png;base64," + base64.StdEncoding.EncodeToString(desktopPNG)
+	// Keep the WebView document small. The full marketing PNG is over 1 MiB;
+	// embedding it in every NavigateToString call can leave older WebView2
+	// runtimes with a black surface. The tray and desktop still use the full
+	// PNG/ICO assets.
+	const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><path fill="#1769e0" d="M32 3 57 12v18c0 16-10 26-25 31C17 56 7 46 7 30V12z"/><path fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" d="M22 31h20M25 31v-6a7 7 0 0 1 14 0v6M25 31v13h14V31"/><circle cx="32" cy="37" r="2.5" fill="#fff"/></svg>`
+	return "data:image/svg+xml;base64," + base64.StdEncoding.EncodeToString([]byte(svg))
 }
 
 func pngToICO(source []byte) []byte {
