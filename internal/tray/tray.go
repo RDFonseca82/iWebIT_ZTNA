@@ -114,7 +114,7 @@ func Run(states <-chan State, openLogin chan<- struct{}, changePassword chan<- s
 		open.Hide()
 		change := systray.AddMenuItem("Alterar password", "Alterar password depois da autenticação")
 		change.Disable()
-		reconfigureCompany := systray.AddMenuItem("Alterar empresa (IdSync)", "Registar este computador noutra empresa")
+		reconfigureCompany := systray.AddMenuItem("Registar nova empresa", "Adicionar outro IdSync a este computador")
 		exit := systray.AddMenuItem("Sair", "Fechar o agente ZTNA")
 		setState(State{Mode: Inactive, Message: "A verificar o estado ZTNA…"}, status, open, change)
 		go func() {
