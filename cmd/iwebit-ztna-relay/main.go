@@ -36,7 +36,13 @@ type gateway struct {
 	streams map[string]*bridge
 	mu sync.Mutex
 }
-type bridge struct { id string; client *websocket.Conn; clientWrite sync.Mutex; ready chan error }
+type bridge struct {
+	id string
+	client *websocket.Conn
+	clientWrite sync.Mutex
+	ready chan error
+	lastActivity atomic.Int64
+}
 type relay struct {
 	key string
 	mu sync.Mutex
@@ -64,6 +70,7 @@ func main() {
 	if telemetry, err:=relaytelemetry.New(envOrDefault("IWEBIT_ZTNA_CONTROL_PLANE_URL", "https://agent.iwebit.app"), os.Getenv("IWEBIT_ZTNA_RELAY_API_KEY"));err!=nil { log.Printf("relay telemetry disabled: %v",err); record("warning", "relay.telemetry_disabled", "Telemetria do relay não configurada") } else { go r.telemetryLoop(context.Background(), telemetry, logs) }
 	mux := http.NewServeMux(); mux.HandleFunc("/healthz", r.healthHandler); mux.HandleFunc("/v1/gateway", r.gatewayHandler); mux.HandleFunc("/v1/client", r.clientHandler)
 	server := &http.Server{Addr:listen, Handler:mux, ReadHeaderTimeout:10*time.Second, IdleTimeout:90*time.Second}
+	go r.cleanupLoop(context.Background())
 	log.Printf("iWebIT ZTNA relay listening on %s", listen)
 	log.Fatal(server.ListenAndServe())
 }
@@ -76,9 +83,54 @@ func (r *relay) healthHandler(w http.ResponseWriter, _ *http.Request) {
 
 func (r *relay) connections() (int, int) {
 	r.mu.Lock(); defer r.mu.Unlock()
-	clients:=0; for _, gateway:=range r.gateways { gateway.mu.Lock(); clients+=len(gateway.streams); gateway.mu.Unlock() }
-	return len(r.gateways),clients
+	clients:=0
+	for _, gateway:=range r.gateways {
+		gateway.mu.Lock()
+		clients += len(gateway.streams)
+		gateway.mu.Unlock()
+	}
+	return len(r.gateways), clients
 }
+
+const bridgeIdleTimeout = 5 * time.Minute
+
+func (r *relay) cleanupLoop(ctx context.Context) {
+	ticker := time.NewTicker(30 * time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done(): return
+		case <-ticker.C: r.cleanupIdleBridges()
+		}
+	}
+}
+
+func (r *relay) cleanupIdleBridges() {
+	now := time.Now()
+	r.mu.Lock()
+	gateways := make([]*gateway, 0, len(r.gateways))
+	for _, g := range r.gateways { gateways = append(gateways, g) }
+	r.mu.Unlock()
+	for _, g := range gateways {
+		var stale []*bridge
+		g.mu.Lock()
+		for id, b := range g.streams {
+			lastNano := b.lastActivity.Load()
+			if lastNano == 0 || now.Sub(time.Unix(0, lastNano)) >= bridgeIdleTimeout {
+				delete(g.streams, id)
+				stale = append(stale, b)
+			}
+		}
+		g.mu.Unlock()
+		for _, b := range stale {
+			_ = b.client.Close()
+			_ = g.control(command{Type: "close", StreamID: b.id})
+			log.Printf("closed idle tunnel %s after %s without traffic", b.id, bridgeIdleTimeout)
+		}
+	}
+}
+
+func (b *bridge) touch() { b.lastActivity.Store(time.Now().UnixNano()) }
 
 func (r *relay) telemetryLoop(ctx context.Context, client *relaytelemetry.Client, logs *logbuffer.Buffer) {
 	ticker:=time.NewTicker(time.Minute); defer ticker.Stop(); lastFlush:=time.Time{}
@@ -122,17 +174,38 @@ func (r *relay) gatewayHandler(w http.ResponseWriter, req *http.Request) {
 	g := &gateway{connector:ticket.ConnectorKey, conn:conn, streams:map[string]*bridge{}}
 	r.mu.Lock(); previous:=r.gateways[g.connector]; r.gateways[g.connector]=g; r.mu.Unlock(); if previous != nil { previous.conn.Close() }
 	defer func(){ r.mu.Lock(); if r.gateways[g.connector] == g { delete(r.gateways,g.connector) }; r.mu.Unlock(); g.closeAll(errors.New("gateway disconnected")); conn.Close() }()
-	for { kind, data, err:=conn.ReadMessage(); if err!=nil{return}; if kind==websocket.TextMessage { var c command; if json.Unmarshal(data,&c)!=nil{continue}; if c.Type=="open_result" { g.mu.Lock(); b:=g.streams[c.StreamID]; g.mu.Unlock(); if b!=nil { if c.OK { b.ready<-nil } else { b.ready<-errors.New(c.Error) } } } } else if kind==websocket.BinaryMessage && len(data)>16 { id:=string(data[:16]); g.mu.Lock(); b:=g.streams[id]; g.mu.Unlock(); if b!=nil { payload := data[16:]; r.bytesReceived.Add(int64(len(payload))); b.clientWrite.Lock(); _=b.client.WriteMessage(websocket.BinaryMessage,payload); b.clientWrite.Unlock(); r.bytesSent.Add(int64(len(payload))) } } }
+	for { kind, data, err:=conn.ReadMessage(); if err!=nil{return}; if kind==websocket.TextMessage { var c command; if json.Unmarshal(data,&c)!=nil{continue}; if c.Type=="open_result" { g.mu.Lock(); b:=g.streams[c.StreamID]; g.mu.Unlock(); if b!=nil { if c.OK { b.ready<-nil } else { b.ready<-errors.New(c.Error) } } } } else if kind==websocket.BinaryMessage && len(data)>16 { id:=string(data[:16]); g.mu.Lock(); b:=g.streams[id]; g.mu.Unlock(); if b!=nil {
+			payload := data[16:]
+			b.touch()
+			r.bytesReceived.Add(int64(len(payload)))
+			b.clientWrite.Lock()
+			_=b.client.WriteMessage(websocket.BinaryMessage, payload)
+			b.clientWrite.Unlock()
+			r.bytesSent.Add(int64(len(payload)))
+		} } }
 }
 func (r *relay) clientHandler(w http.ResponseWriter, req *http.Request) {
 	conn, ticket, err := r.upgrade(w, req); if err != nil || ticket.Role != "client" { if conn != nil { conn.Close() }; return }; defer conn.Close()
 	if !r.consume(ticket) { _=conn.WriteJSON(command{Type:"error",Error:"ticket_replayed"}); return }
 	r.mu.Lock(); g:=r.gateways[ticket.ConnectorKey]; r.mu.Unlock(); if g==nil { _=conn.WriteJSON(command{Type:"error",Error:"gateway_offline"}); return }
-	id:=randomID(); b:=&bridge{id:id,client:conn,ready:make(chan error,1)}; g.mu.Lock(); g.streams[id]=b; g.mu.Unlock(); defer func(){g.mu.Lock();delete(g.streams,id);g.mu.Unlock();g.control(command{Type:"close",StreamID:id})}()
+	id:=randomID()
+	b:=&bridge{id:id,client:conn,ready:make(chan error,1)}
+	b.touch()
+	g.mu.Lock(); g.streams[id]=b; g.mu.Unlock(); defer func(){g.mu.Lock();delete(g.streams,id);g.mu.Unlock();g.control(command{Type:"close",StreamID:id})}()
 	if err:=g.control(command{Type:"open",StreamID:id,Application:ticket});err!=nil { return }
 	select { case err:=<-b.ready: if err!=nil { _=conn.WriteJSON(command{Type:"error",Error:err.Error()});return }; case <-time.After(15*time.Second): _=conn.WriteJSON(command{Type:"error",Error:"gateway_timeout"});return }
 	if err:=conn.WriteJSON(command{Type:"ready"});err!=nil{return}
-	for { kind,data,err:=conn.ReadMessage();if err!=nil{return};if kind==websocket.BinaryMessage { r.bytesReceived.Add(int64(len(data))); payload:=append([]byte(id),data...);if g.binary(payload)!=nil{return}; r.bytesSent.Add(int64(len(data))) } }
+	for {
+		kind, data, err := conn.ReadMessage()
+		if err != nil { return }
+		b.touch()
+		if kind == websocket.BinaryMessage {
+			r.bytesReceived.Add(int64(len(data)))
+			payload := append([]byte(id), data...)
+			if g.binary(payload) != nil { return }
+			r.bytesSent.Add(int64(len(data)))
+		}
+	}
 }
 func (r *relay) consume(ticket tunnel.Ticket) bool { r.mu.Lock();defer r.mu.Unlock();now:=time.Now().Unix();for id,exp:=range r.used{if exp<now{delete(r.used,id)}};if _,exists:=r.used[ticket.ID];exists{return false};r.used[ticket.ID]=ticket.ExpiresAt;return true }
 func (g *gateway) control(c command) error { g.write.Lock();defer g.write.Unlock();return g.conn.WriteJSON(c) }
