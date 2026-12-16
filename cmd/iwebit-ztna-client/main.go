@@ -78,6 +78,19 @@ func main() {
 		states <- tray.State{Mode: tray.Disconnected, Message: "Não foi possível ler as empresas registadas.", OpenAvailable: true}
 		companies = nil
 	}
+	// Preserve the MSI IdSync experience: a fresh installation with an
+	// IDSYNC property enrolls automatically into the first company. Additional
+	// companies are always added later from the multi-company selector.
+	if len(companies) == 0 {
+		if legacyIdSync := strings.TrimSpace(configuredIdSync()); legacyIdSync != "" {
+			if company, enrollmentErr := registerCompanyEnrollment(ctx, baseURL, legacyIdSync, version); enrollmentErr == nil {
+				companies, _ = bootstrap.UpsertCompany(company)
+				log.Printf("Agente Windows registado automaticamente para o IdSync configurado.")
+			} else {
+				log.Printf("automatic initial enrollment failed: %v", enrollmentErr)
+			}
+		}
+	}
 	companies, _ = refreshRegisteredCompanies(ctx, baseURL, companies, version)
 	var idSync string
 	var agentKey, agentSecret string
