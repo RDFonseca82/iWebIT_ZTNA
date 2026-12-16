@@ -31,6 +31,11 @@ const coinitApartmentThreaded = 0x2
 
 var reusableCompanyWindow webview2.WebView
 var reusableCompanyList []bootstrap.CompanyRegistration
+var companySwitchHandler func(int) (string, *controlplane.UserClient, error)
+
+func setCompanySwitchHandler(handler func(int) (string, *controlplane.UserClient, error)) {
+	companySwitchHandler = handler
+}
 
 var (
 	webViewOle32          = windows.NewLazySystemDLL("ole32.dll")
@@ -427,6 +432,21 @@ func runAuthConsole(ctx context.Context, client *controlplane.UserClient, idSync
 			window.Dispatch(func() { window.SetHtml(companySelectionHTML(reusableCompanyList)) })
 		}()
 		return nil
+	})
+	_ = window.Bind("chooseCompany", func(index int) (bool, error) {
+		if companySwitchHandler == nil {
+			return false, errors.New("não foi possível trocar de empresa nesta sessão")
+		}
+		newIDSync, nextClient, err := companySwitchHandler(index)
+		if err != nil {
+			return false, err
+		}
+		idSync = newIDSync
+		client = nextClient
+		currentSession = controlplane.UserSession{}
+		currentEndpoints = nil
+		window.Dispatch(func() { window.SetHtml(authConsoleHTML("login", "")) })
+		return true, nil
 	})
 	var challengeToken string
 	var challengeMu sync.RWMutex
