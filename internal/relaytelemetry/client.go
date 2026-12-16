@@ -29,7 +29,7 @@ type Status struct {
 
 	// Capacity fields are optional so an older Portal can continue accepting
 	// the existing status contract unchanged.
-	ActiveTunnels    int      `json:"active_tunnels,omitempty"`
+	ActiveTunnels    int      `json:"active_tunnels"`
 	CPUPercent       *float64 `json:"cpu_percent,omitempty"`
 	MemoryUsedBytes  *int64   `json:"memory_used_bytes,omitempty"`
 	MemoryTotalBytes *int64   `json:"memory_total_bytes,omitempty"`
