@@ -17,6 +17,7 @@ import (
 	"syscall"
 	"sync"
 	"time"
+	"unsafe"
 
 	"github.com/RDFonseca82/iWebIT_ZTNA/internal/bootstrap"
 	"github.com/RDFonseca82/iWebIT_ZTNA/internal/controlplane"
@@ -32,6 +33,9 @@ var (
 	webViewOle32          = windows.NewLazySystemDLL("ole32.dll")
 	webViewCoInitializeEx = webViewOle32.NewProc("CoInitializeEx")
 	webViewCoUninitialize = webViewOle32.NewProc("CoUninitialize")
+	webViewUser32         = windows.NewLazySystemDLL("user32.dll")
+	webViewLoadImageW     = webViewUser32.NewProc("LoadImageW")
+	webViewSendMessageW   = webViewUser32.NewProc("SendMessageW")
 )
 
 func initializeWebViewCOM() (func(), error) {
@@ -224,6 +228,90 @@ func collectPasswordChange() (string, string, string, error) {
 	return values["current"], values["next"], values["confirmation"], nil
 }
 
+type companySelectionItem struct {
+	Index       int    `json:"index"`
+	Name        string `json:"name"`
+	IdSync      string `json:"id_sync"`
+	GatewayName string `json:"gateway_name"`
+	Status      string `json:"status"`
+}
+
+func selectCompany(companies []bootstrap.CompanyRegistration) (int, string, error) {
+	type choice struct {
+		index   int
+		idSync  string
+		err     error
+	}
+	window := newWebWindow("iWebIT ZTNA — escolher empresa", 760, 560)
+	if window == nil {
+		return -1, "", errors.New("WebView2 não está disponível")
+	}
+	defer window.Destroy()
+	items := make([]companySelectionItem, 0, len(companies))
+	for index, company := range companies {
+		if !company.LoginAvailable || strings.TrimSpace(company.GatewayName) == "" {
+			continue
+		}
+		name := strings.TrimSpace(company.CompanyName)
+		if name == "" {
+			name = "Empresa " + company.IdSync
+		}
+		items = append(items, companySelectionItem{
+			Index: index, Name: name, IdSync: company.IdSync,
+			GatewayName: company.GatewayName, Status: company.Status,
+		})
+	}
+	completed := make(chan choice, 1)
+	var once sync.Once
+	finish := func(value choice) {
+		once.Do(func() {
+			completed <- value
+			go func() {
+				time.Sleep(80 * time.Millisecond)
+				window.Dispatch(func() { window.Terminate() })
+			}()
+		})
+	}
+	if err := window.Bind("chooseCompany", func(index int) (bool, error) {
+		if index < 0 || index >= len(companies) || !companies[index].LoginAvailable {
+			return false, errors.New("esta empresa ainda não tem uma gateway ativa")
+		}
+		go finish(choice{index: index})
+		return true, nil
+	}); err != nil {
+		return -1, "", err
+	}
+	if err := window.Bind("registerCompany", func(idSync string) (bool, error) {
+		idSync = strings.TrimSpace(idSync)
+		if idSync == "" {
+			return false, errors.New("introduza o IdSync da empresa")
+		}
+		go finish(choice{idSync: idSync})
+		return true, nil
+	}); err != nil {
+		return -1, "", err
+	}
+	if err := window.Bind("cancelCompanySelection", func() error {
+		go finish(choice{err: errors.New("seleção de empresa cancelada")})
+		return nil
+	}); err != nil {
+		return -1, "", err
+	}
+	window.SetHtml(companySelectionHTML(items))
+	window.Run()
+	select {
+	case value := <-completed:
+		return value.index, value.idSync, value.err
+	default:
+		return -1, "", errors.New("a janela de seleção de empresa foi fechada")
+	}
+}
+
+func companySelectionHTML(items []companySelectionItem) string {
+	payload, _ := json.Marshal(items)
+	return webPage("iWebIT ZTNA", fmt.Sprintf(`<main class="app"><header><div class="brand"><span class="mark">i</span><span>iWebIT <b>ZTNA</b></span></div><button class="secondary compact" onclick="cancelCompanySelection()">Fechar</button></header><section class="hero"><div class="status success"></div><div><span class="eyebrow">ACESSO MULTIEMPRESA</span><h1>Escolha a empresa</h1><p>Selecione uma empresa com gateway ativa. As restantes ficam protegidas até serem associadas no Portal.</p></div></section><section><div class="section-title"><h2>Empresas disponíveis</h2><span id="hint"></span></div><div id="companies" class="cards"></div><div class="register"><h2>Registar nova empresa</h2><p>Adicione outro IdSync a este computador. O administrador terá de associar o agente a uma gateway antes do login.</p><div class="register-row"><input id="idsync" placeholder="IdSync da empresa"><button onclick="registerNew()">Registar IdSync</button></div></div></section></main><script>const items=%s;const root=document.getElementById('companies');const hint=document.getElementById('hint');if(!items.length){hint.textContent='Nenhuma gateway ativa';root.innerHTML='<div class="card"><div class="card-body"><h3>Ainda não existem empresas disponíveis</h3><p>Registe um IdSync ou aguarde a associação de uma gateway pelo administrador.</p></div></div>'}else{items.forEach(item=>{const card=document.createElement('article');card.className='card';card.innerHTML='<div class="card-icon">◉</div><div class="card-body"><h3></h3><p></p><code></code></div><button>Entrar</button>';card.querySelector('h3').textContent=item.name;card.querySelector('p').textContent='Gateway: '+item.gateway_name;card.querySelector('code').textContent='IdSync: '+item.id_sync;card.querySelector('button').onclick=()=>{card.querySelector('button').disabled=true;chooseCompany(item.index)};root.appendChild(card)})}function registerNew(){const input=document.getElementById('idsync');const value=input.value.trim();if(!value){input.focus();return}registerCompany(value)}</script>`, string(payload))
+}
+ 
 // browserForm renders iWebIT's own HTML/CSS interface inside a WebView2 native
 // window. It does not start a web server or open the user's browser.
 
@@ -439,6 +527,39 @@ func browserForm(title, description string, fields []uiField) (map[string]string
 	}
 }
 
+func setWebViewIcon(window webview2.WebView) {
+	if window == nil {
+		return
+	}
+	executable, err := os.Executable()
+	if err != nil {
+		return
+	}
+	iconPath := filepath.Join(filepath.Dir(executable), "iwebit-ztna.ico")
+	if _, err := os.Stat(iconPath); err != nil {
+		return
+	}
+	path, err := windows.UTF16PtrFromString(iconPath)
+	if err != nil {
+		return
+	}
+	const (
+		imageIcon      = 1
+		loadFromFile   = 0x10
+		loadDefaultSize = 0x40
+		wmSetIcon      = 0x0080
+		iconSmall      = 0
+		iconBig        = 1
+	)
+	icon, _, _ := webViewLoadImageW.Call(0, uintptr(unsafe.Pointer(path)), imageIcon, 32, 32, loadFromFile|loadDefaultSize)
+	if icon == 0 {
+		return
+	}
+	hwnd := uintptr(window.Window())
+	_, _, _ = webViewSendMessageW.Call(hwnd, wmSetIcon, iconBig, icon)
+	_, _, _ = webViewSendMessageW.Call(hwnd, wmSetIcon, iconSmall, icon)
+}
+
 func newWebWindow(title string, width, height int) (window webview2.WebView) {
 	// WebView2 can panic during COM/runtime initialisation when the runtime is
 	// unavailable or corrupted. Never let that terminate the authenticated
@@ -476,6 +597,7 @@ func newWebWindow(title string, width, height int) (window webview2.WebView) {
 			Center: true,
 		},
 	})
+	setWebViewIcon(window)
 	return window
 }
 
