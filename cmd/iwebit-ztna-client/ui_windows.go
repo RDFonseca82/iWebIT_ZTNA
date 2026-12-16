@@ -33,6 +33,49 @@ var reusableCompanyWindow webview2.WebView
 var reusableCompanyList []bootstrap.CompanyRegistration
 var companySwitchHandler func(int) (string, *controlplane.UserClient, error)
 
+type agentUpdateStatus struct {
+	CurrentVersion string `json:"current_version"`
+	LatestVersion  string `json:"latest_version"`
+	Available     bool   `json:"available"`
+	Message       string `json:"message"`
+}
+
+var (
+	agentVersionValue = "dev"
+	agentUpdateMu sync.RWMutex
+	agentUpdateSnapshot = agentUpdateStatus{CurrentVersion: "dev", Message: "A verificar atualizações…"}
+	agentUpdateInstall func(context.Context) (bool, error)
+)
+
+func setAgentVersion(value string) {
+	agentUpdateMu.Lock()
+	defer agentUpdateMu.Unlock()
+	agentVersionValue = strings.TrimSpace(value)
+	if agentVersionValue == "" { agentVersionValue = "dev" }
+	agentUpdateSnapshot.CurrentVersion = agentVersionValue
+}
+
+func setAgentUpdateSnapshot(status agentUpdateStatus) {
+	agentUpdateMu.Lock()
+	defer agentUpdateMu.Unlock()
+	if status.CurrentVersion == "" { status.CurrentVersion = agentVersionValue }
+	agentUpdateSnapshot = status
+}
+
+func agentUpdateSnapshotValue() agentUpdateStatus {
+	agentUpdateMu.RLock()
+	defer agentUpdateMu.RUnlock()
+	status := agentUpdateSnapshot
+	if status.CurrentVersion == "" { status.CurrentVersion = agentVersionValue }
+	return status
+}
+
+func setAgentUpdateInstallHandler(handler func(context.Context) (bool, error)) {
+	agentUpdateMu.Lock()
+	defer agentUpdateMu.Unlock()
+	agentUpdateInstall = handler
+}
+
 func setCompanySwitchHandler(handler func(int) (string, *controlplane.UserClient, error)) {
 	companySwitchHandler = handler
 }
@@ -328,6 +371,9 @@ func selectCompany(companies []bootstrap.CompanyRegistration) (int, string, erro
 	}); err != nil {
 		return -1, "", err
 	}
+	if err := bindAgentUpdateActions(window); err != nil {
+		return -1, "", err
+	}
 	window.SetHtml(companySelectionHTML(items))
 	window.Run()
 	select {
@@ -353,10 +399,39 @@ func discardReusableCompanyWindow() {
 	}
 }
 
+func bindAgentUpdateActions(window webview2.WebView) error {
+	if err := window.Bind("checkAgentUpdate", func() agentUpdateStatus {
+		return agentUpdateSnapshotValue()
+	}); err != nil {
+		return err
+	}
+	return window.Bind("updateAgent", func() (bool, error) {
+		agentUpdateMu.RLock()
+		installer := agentUpdateInstall
+		agentUpdateMu.RUnlock()
+		if installer == nil {
+			return false, errors.New("a atualização do agente não está disponível nesta instalação")
+		}
+		go func() {
+			updated, err := installer(context.Background())
+			if err != nil {
+				log.Printf("agent update failed: %v", err)
+				return
+			}
+			if updated {
+				// The updater has scheduled a safe replacement process. Exiting
+				// here lets it finish without locking the installed executable.
+				os.Exit(0)
+			}
+		}()
+		return true, nil
+	})
+}
+
 func companySelectionHTML(items []companySelectionItem) string {
 	payload, _ := json.Marshal(items)
-	template := `<main class="app"><header><div class="brand"><span class="mark">i</span><span>iWebIT <b>ZTNA</b></span></div><button class="secondary compact" onclick="cancelCompanySelection()">Fechar</button></header><section class="hero"><div class="status success"></div><div><span class="eyebrow">ACESSO MULTIEMPRESA</span><h1>Escolha a empresa</h1><p>Selecione uma empresa com gateway ativa. As restantes ficam protegidas até serem associadas no Portal.</p></div></section><section><div class="section-title"><h2>Empresas disponíveis</h2><span id="hint"></span></div><div id="companies" class="cards"></div><div class="register" style="margin-top:36px;padding:24px 0 0;border-top:1px solid rgba(160,190,230,.16)"><h2>Registar novo agente</h2><p>Adicione outro IdSync a este computador. O administrador terá de associar o agente a uma gateway antes do login.</p><div class="register-row" style="display:flex;gap:12px;align-items:center"><input id="idsync" placeholder="IdSync da empresa"><button onclick="registerNew()">Registar Agente</button></div></div></section></main><script>const items=%s;const root=document.getElementById('companies');const hint=document.getElementById('hint');if(!items.length){hint.textContent='Nenhuma gateway ativa';root.innerHTML='<div class="card"><div class="card-body"><h3>Ainda não existem empresas disponíveis</h3><p>Registe um IdSync ou aguarde a associação de uma gateway pelo administrador.</p></div></div>'}else{items.forEach(item=>{const card=document.createElement('article');card.className='card';card.innerHTML='<div class="card-icon">◉</div><div class="card-body"><h3></h3><p></p></div><button>Entrar</button>';card.querySelector('h3').textContent=item.name;card.querySelector('p').textContent='Gateway: '+item.gateway_name;card.querySelector('button').onclick=()=>{card.querySelector('button').disabled=true;chooseCompany(item.index)};root.appendChild(card)})}function registerNew(){const input=document.getElementById('idsync');const value=input.value.trim();if(!value){input.focus();return}registerCompany(value)}</script>`
-	return webPage("iWebIT ZTNA", fmt.Sprintf(template, string(payload)))
+	template := `<main class="app"><header><div class="brand"><span class="mark">i</span><span>iWebIT <b>ZTNA</b></span></div><button class="secondary compact" onclick="cancelCompanySelection()">Fechar</button></header><section class="hero"><div class="status success"></div><div><span class="eyebrow">ACESSO MULTIEMPRESA</span><h1>Escolha a empresa</h1><p>Selecione uma empresa com gateway ativa. As restantes ficam protegidas até serem associadas no Portal.</p></div></section><div class="version" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:20px 0 4px;padding:12px 14px;border:1px solid rgba(160,190,230,.16);border-radius:10px;background:rgba(7,28,54,.42)"><span>Versão do agente: <strong id="agent-current"></strong></span><span id="agent-latest" style="color:#9fb6d5"></span><button id="agent-update" style="display:none;padding:7px 12px" onclick="updateAgentNow()">Atualizar</button></div><section><div class="section-title"><h2>Empresas disponíveis</h2><span id="hint"></span></div><div id="companies" class="cards"></div><div class="register" style="margin-top:36px;padding:24px 0 0;border-top:1px solid rgba(160,190,230,.16)"><h2>Registar novo agente</h2><p>Adicione outro IdSync a este computador. O administrador terá de associar o agente a uma gateway antes do login.</p><div class="register-row" style="display:flex;gap:12px;align-items:center"><input id="idsync" placeholder="IdSync da empresa"><button onclick="registerNew()">Registar Agente</button></div></div></section></main><script>const items=%s;const agentVersion=%q;document.getElementById('agent-current').textContent=agentVersion;const root=document.getElementById('companies');const hint=document.getElementById('hint');if(!items.length){hint.textContent='Nenhuma gateway ativa';root.innerHTML='<div class="card"><div class="card-body"><h3>Ainda não existem empresas disponíveis</h3><p>Registe um IdSync ou aguarde a associação de uma gateway pelo administrador.</p></div></div>'}else{items.forEach(item=>{const card=document.createElement('article');card.className='card';card.innerHTML='<div class="card-icon">◉</div><div class="card-body"><h3></h3><p></p></div><button>Entrar</button>';card.querySelector('h3').textContent=item.name;card.querySelector('p').textContent='Gateway: '+item.gateway_name;card.querySelector('button').onclick=()=>{card.querySelector('button').disabled=true;chooseCompany(item.index)};root.appendChild(card)})}async function loadAgentUpdate(){try{const info=await checkAgentUpdate();const latest=document.getElementById('agent-latest');const button=document.getElementById('agent-update');if(info.latest_version&&info.latest_version!==info.current_version){latest.textContent='Nova versão disponível: '+info.latest_version;button.style.display='inline-block'}else{latest.textContent='Atualizado';}}catch(e){document.getElementById('agent-latest').textContent='Não foi possível verificar atualizações'}}function updateAgentNow(){const button=document.getElementById('agent-update');button.disabled=true;button.textContent='A atualizar…';updateAgent().catch(()=>{button.disabled=false;button.textContent='Tentar novamente'})}loadAgentUpdate();function registerNew(){const input=document.getElementById('idsync');const value=input.value.trim();if(!value){input.focus();return}registerCompany(value)}</script>`
+	return webPage("iWebIT ZTNA", fmt.Sprintf(template, string(payload), agentVersionValue))
 }
  
 // browserForm renders iWebIT's own HTML/CSS interface inside a WebView2 native
@@ -469,6 +544,7 @@ func runAuthConsole(ctx context.Context, client *controlplane.UserClient, idSync
 		window.Dispatch(func() { window.SetHtml(authConsoleHTML("login", "")) })
 		return true, nil
 	})
+	if err := bindAgentUpdateActions(window); err != nil { return empty, err }
 	var challengeToken string
 	var challengeMu sync.RWMutex
 	// Re-registering the method updates the Go callback used by the WebView2 RPC
@@ -799,6 +875,7 @@ func showConnectionDashboardWindow(gatewayName string, endpoints []tunnel.Endpoi
 		}()
 		return true, nil
 	})
+	if err := bindAgentUpdateActions(window); err != nil { log.Printf("ZTNA dashboard update binding failed: %v", err) }
 	endpointJSON, _ := json.Marshal(endpoints)
 	dashboardHTML := webDashboardHTML(gatewayName, string(endpointJSON))
 	// Paint a lightweight document first; this avoids a blank WebView2 surface
@@ -822,7 +899,8 @@ func showConnectionDashboardWindow(gatewayName string, endpoints []tunnel.Endpoi
 }
 
 func webDashboardHTML(gatewayName, endpointJSON string) string {
-	return webPage("iWebIT ZTNA", fmt.Sprintf(`<main class="app"><header><div class="brand"><span class="mark">i</span><span>iWebIT <b>ZTNA</b></span></div><button class="secondary compact" onclick="this.disabled=true;this.textContent='A terminar sessão…';setTimeout(()=>{try{terminateSession()}catch(e){}},120)">Terminar sessão</button></header><section class="hero"><div class="status success"></div><div><span class="eyebrow">SESSÃO AUTENTICADA</span><h1>Aplicações disponíveis</h1><p>Ligado à gateway <b>%s</b>. Cada túnel é validado quando abre a aplicação; uma falha não bloqueia as restantes.</p></div></section><section><div class="section-title"><h2>Aplicações disponíveis</h2><span>Os túneis são estabelecidos apenas quando necessário</span></div><div id="apps" class="cards"></div></section><footer><span>MFA validado · Os túneis terminam ao fechar sessão ou por inatividade.</span></footer></main><script>const apps=%s;const root=document.getElementById('apps');apps.forEach((app,index)=>{const rdp=Number(app.TargetPort)===3389;const card=document.createElement('article');card.className='card';card.innerHTML='<div class="card-icon">'+(rdp?'▣':'◉')+'</div><div class="card-body"><h3></h3><p></p><code></code></div><button></button>';card.querySelector('h3').textContent=app.Name;card.querySelector('p').textContent=rdp?'Ambiente de Trabalho Remoto protegido':String(app.Protocol||'TCP').toUpperCase()+' protegido';card.querySelector('code').textContent=app.Address;const button=card.querySelector('button');button.textContent=rdp?'Abrir RDP':'Abrir aplicação';button.onclick=async()=>{try{button.disabled=true;const response=await openApplication(index);document.getElementById('toast').textContent=response;document.getElementById('toast').className='toast show'}catch(error){document.getElementById('toast').textContent=error.message||'Não foi possível abrir a aplicação.';document.getElementById('toast').className='toast show error'}finally{setTimeout(()=>document.getElementById('toast').className='toast',4200);button.disabled=false}};root.appendChild(card)});</script><div id="toast" class="toast"></div>`, html.EscapeString(gatewayName), endpointJSON))
+	template := `<main class="app"><header><div class="brand"><span class="mark">i</span><span>iWebIT <b>ZTNA</b></span></div><button class="secondary compact" onclick="this.disabled=true;this.textContent='A terminar sessão…';setTimeout(()=>{try{terminateSession()}catch(e){}},120)">Terminar sessão</button></header><section class="hero"><div class="status success"></div><div><span class="eyebrow">SESSÃO AUTENTICADA</span><h1>Aplicações disponíveis</h1><p>Ligado à gateway <b>%s</b>. Cada túnel é validado quando abre a aplicação; uma falha não bloqueia as restantes.</p></div></section><div class="version" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:20px 0 4px;padding:12px 14px;border:1px solid rgba(160,190,230,.16);border-radius:10px;background:rgba(7,28,54,.42)"><span>Versão do agente: <strong id="agent-current"></strong></span><span id="agent-latest" style="color:#9fb6d5"></span><button id="agent-update" style="display:none;padding:7px 12px" onclick="updateAgentNow()">Atualizar</button></div><section><div class="section-title"><h2>Aplicações disponíveis</h2><span>Os túneis são estabelecidos apenas quando necessário</span></div><div id="apps" class="cards"></div></section><footer><span>MFA validado · Os túneis terminam ao fechar sessão ou por inatividade.</span></footer></main><script>const apps=%s;const agentVersion=%q;document.getElementById('agent-current').textContent=agentVersion;const root=document.getElementById('apps');apps.forEach((app,index)=>{const rdp=Number(app.TargetPort)===3389;const card=document.createElement('article');card.className='card';card.innerHTML='<div class="card-icon">'+(rdp?'▣':'◉')+'</div><div class="card-body"><h3></h3><p></p><code></code></div><button></button>';card.querySelector('h3').textContent=app.Name;card.querySelector('p').textContent=rdp?'Ambiente de Trabalho Remoto protegido':String(app.Protocol||'TCP').toUpperCase()+' protegido';card.querySelector('code').textContent=app.Address;const button=card.querySelector('button');button.textContent=rdp?'Abrir RDP':'Abrir aplicação';button.onclick=async()=>{try{button.disabled=true;const response=await openApplication(index);document.getElementById('toast').textContent=response;document.getElementById('toast').className='toast show'}catch(error){document.getElementById('toast').textContent=error.message||'Não foi possível abrir a aplicação.';document.getElementById('toast').className='toast show error'}finally{setTimeout(()=>document.getElementById('toast').className='toast',4200);button.disabled=false}};root.appendChild(card)});async function loadAgentUpdate(){try{const info=await checkAgentUpdate();const latest=document.getElementById('agent-latest');const button=document.getElementById('agent-update');if(info.latest_version&&info.latest_version!==info.current_version){latest.textContent='Nova versão disponível: '+info.latest_version;button.style.display='inline-block'}else{latest.textContent='Atualizado'}}catch(e){document.getElementById('agent-latest').textContent='Não foi possível verificar atualizações'}}function updateAgentNow(){const button=document.getElementById('agent-update');button.disabled=true;button.textContent='A atualizar…';updateAgent().catch(()=>{button.disabled=false;button.textContent='Tentar novamente'})}loadAgentUpdate();</script><div id="toast" class="toast"></div>`
+	return webPage("iWebIT ZTNA", fmt.Sprintf(template, html.EscapeString(gatewayName), endpointJSON, agentVersionValue))
 }
 
 func webPage(title, body string) string {
