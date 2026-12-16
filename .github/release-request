@@ -1,2 +1,2 @@
-version=v0.1.72
-Harden relay WebSockets, block restricted application targets, and run gateway as a restricted system user.
+version=v0.1.73
+Hide local loopback tunnel addresses from the application list.
