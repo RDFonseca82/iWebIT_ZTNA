@@ -46,7 +46,12 @@ func VerifyTicket(encoded, signingKey string, now time.Time) (Ticket, error) {
 	if !hmac.Equal(signature, mac.Sum(nil)) || json.Unmarshal(payload, &ticket) != nil {
 		return Ticket{}, errors.New("relay ticket verification failed")
 	}
-	if ticket.Version != 1 || ticket.Role == "" || ticket.ConnectorKey == "" || ticket.ID == "" || ticket.ExpiresAt < now.Unix() || ticket.IssuedAt > now.Add(time.Minute).Unix() {
+	const maxTicketLifetime = 15 * time.Minute
+	if ticket.Version != 1 || ticket.Role == "" || ticket.ConnectorKey == "" || ticket.ID == "" ||
+		ticket.ExpiresAt < now.Unix() ||
+		ticket.IssuedAt > now.Add(time.Minute).Unix() ||
+		ticket.IssuedAt < now.Add(-maxTicketLifetime).Unix() ||
+		ticket.ExpiresAt-ticket.IssuedAt > int64(maxTicketLifetime/time.Second) {
 		return Ticket{}, errors.New("relay ticket is expired or incomplete")
 	}
 	if ticket.Role == "client" && (ticket.ApplicationID < 1 || ticket.Hostname == "" || ticket.Port < 1 || ticket.Port > 65535) {
