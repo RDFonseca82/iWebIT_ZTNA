@@ -1,2 +1,2 @@
-version=v0.1.68
-Use a clean versioned WebView2 profile so corrupted older caches cannot keep the console black.
+version=v0.1.69
+Refresh enrolled companies while the selector is open and close registration windows cleanly.
