@@ -112,13 +112,30 @@ func (m *Manager) InstallWindowsClient(ctx context.Context) (bool, error) {
 		return false, err
 	}
 	replacement, err := extractWindowsClient(archivePath, executable)
-	if err != nil {
-		return false, err
+	if err == nil {
+		if scheduleErr := scheduleWindowsRestart(executable, replacement); scheduleErr == nil {
+			return true, nil
+		} else {
+			err = scheduleErr
+		}
 	}
-	if err := scheduleWindowsRestart(executable, replacement); err != nil {
-		return false, err
+	// Program Files is normally not writable by the interactive user. If the
+	// verified ZIP replacement cannot be staged there, fall back to the signed
+	// MSI and let Windows request elevation through msiexec.
+	for _, candidate := range latest.Assets {
+		if !strings.HasPrefix(candidate.Name, "iwebit-ztna_windows_amd64_") || !strings.HasSuffix(candidate.Name, ".msi") {
+			continue
+		}
+		msiPath, downloadErr := m.download(ctx, candidate)
+		if downloadErr != nil { continue }
+		defer os.Remove(msiPath)
+		expectedMSI, checksumErr := checksumFor(checksumsPath, filepath.Base(candidate.Name))
+		if checksumErr != nil || !verifySHA256(msiPath, expectedMSI) { continue }
+		if startErr := exec.CommandContext(ctx, "msiexec.exe", "/i", msiPath, "/passive", "/norestart").Start(); startErr == nil {
+			return true, nil
+		}
 	}
-	return true, nil
+	return false, err
 }
 
 func New(cfg Config) *Manager {
