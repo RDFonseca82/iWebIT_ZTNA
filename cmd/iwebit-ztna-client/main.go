@@ -62,6 +62,46 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	setAgentVersion(version)
+	agentUpdater := updates.New(updates.Config{
+		Repository: envOrDefault("IWEBIT_ZTNA_GITHUB_REPOSITORY", "RDFonseca82/iWebIT_ZTNA"),
+		Interval:   6 * time.Hour,
+		Version:    version,
+	})
+	setAgentUpdateInstallHandler(func(updateCtx context.Context) (bool, error) {
+		return agentUpdater.InstallWindowsClient(updateCtx)
+	})
+	defer setAgentUpdateInstallHandler(nil)
+	checkAgentUpdate := func() {
+		info, checkErr := agentUpdater.WindowsClientUpdateInfo(ctx)
+		status := agentUpdateStatus{CurrentVersion: version}
+		if checkErr != nil {
+			status.Message = "Não foi possível verificar atualizações"
+		} else {
+			status.LatestVersion = info.LatestVersion
+			status.Available = info.Available
+			if info.Available {
+				status.Message = "Nova versão disponível"
+			} else {
+				status.Message = "Agente atualizado"
+			}
+		}
+		setAgentUpdateSnapshot(status)
+	}
+	go func() {
+		checkAgentUpdate()
+		ticker := time.NewTicker(15 * time.Minute)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				checkAgentUpdate()
+			}
+		}
+	}()
+
 	// Start the interactive shell before enrollment.  A network/API issue must
 	// never make the process disappear without a tray icon or status message.
 	states := make(chan tray.State, 8)
