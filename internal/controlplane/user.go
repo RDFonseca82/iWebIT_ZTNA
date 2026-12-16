@@ -22,6 +22,23 @@ type UserClient struct {
 	token        string
 }
 
+func companyNameValue(value any) string {
+	switch typed := value.(type) {
+	case string:
+		return strings.TrimSpace(typed)
+	case map[string]any:
+		for _, key := range []string{"company_name", "companyName", "name", "display_name", "displayName"} {
+			if name, ok := typed[key].(string); ok && strings.TrimSpace(name) != "" {
+				return strings.TrimSpace(name)
+			}
+		}
+		for _, key := range []string{"company", "organization", "data"} {
+			if name := companyNameValue(typed[key]); name != "" { return name }
+		}
+	}
+	return ""
+}
+
 type AgentEnrollment struct {
 	AgentKey     string `json:"agent_key"`
 	AgentSecret  string `json:"agent_secret"`
@@ -45,10 +62,7 @@ func (e *AgentEnrollment) UnmarshalJSON(data []byte) error {
 		e.CompanyName = strings.TrimSpace(raw.CompanyNameCamel)
 	}
 	if strings.TrimSpace(e.CompanyName) == "" {
-		if value, ok := raw.Company.(string); ok { e.CompanyName = strings.TrimSpace(value) }
-		if value, ok := raw.Company.(map[string]any); ok {
-			if name, ok := value["name"].(string); ok { e.CompanyName = strings.TrimSpace(name) }
-		}
+		e.CompanyName = companyNameValue(raw.Company)
 	}
 	if strings.TrimSpace(e.CompanyName) == "" {
 		e.CompanyName = strings.TrimSpace(raw.Organization)
@@ -84,10 +98,7 @@ func (s *AgentStatus) UnmarshalJSON(data []byte) error {
 		s.CompanyName = strings.TrimSpace(raw.CompanyNameCamel)
 	}
 	if strings.TrimSpace(s.CompanyName) == "" {
-		if value, ok := raw.Company.(string); ok { s.CompanyName = strings.TrimSpace(value) }
-		if value, ok := raw.Company.(map[string]any); ok {
-			if name, ok := value["name"].(string); ok { s.CompanyName = strings.TrimSpace(name) }
-		}
+		s.CompanyName = companyNameValue(raw.Company)
 	}
 	if strings.TrimSpace(s.CompanyName) == "" {
 		s.CompanyName = strings.TrimSpace(raw.Organization)
@@ -146,13 +157,19 @@ func EnrollWindowsAgent(ctx context.Context, baseURL, idSync, hostname, windowsU
 	}
 	client := &UserClient{baseURL: baseURL, http: &http.Client{Timeout: 30 * time.Second}}
 	var response struct {
-		Agent AgentEnrollment `json:"agent"`
+		Agent   AgentEnrollment `json:"agent"`
+		Company any             `json:"company"`
+		Data    map[string]any  `json:"data"`
 	}
 	if err := client.request(ctx, http.MethodPost, "/api/v1/ztna/client/enroll", map[string]string{
 		"id_sync": strings.TrimSpace(idSync), "hostname": strings.TrimSpace(hostname),
 		"windows_user": strings.TrimSpace(windowsUser), "agent_version": strings.TrimSpace(version),
 	}, &response, false); err != nil {
 		return response.Agent, err
+	}
+	if strings.TrimSpace(response.Agent.CompanyName) == "" {
+		response.Agent.CompanyName = companyNameValue(response.Company)
+		if response.Agent.CompanyName == "" { response.Agent.CompanyName = companyNameValue(response.Data) }
 	}
 	if response.Agent.AgentKey == "" || response.Agent.AgentSecret == "" {
 		return response.Agent, errors.New("Portal did not return a Windows agent identity")
@@ -162,11 +179,17 @@ func EnrollWindowsAgent(ctx context.Context, baseURL, idSync, hostname, windowsU
 
 func (c *UserClient) Heartbeat(ctx context.Context, version string) (AgentStatus, error) {
 	var response struct {
-		Agent AgentStatus `json:"agent"`
+		Agent   AgentStatus    `json:"agent"`
+		Company any            `json:"company"`
+		Data    map[string]any `json:"data"`
 	}
 	err := c.request(ctx, http.MethodPost, "/api/v1/ztna/client/heartbeat", map[string]string{
 		"agent_key": c.agentKey, "agent_secret": c.agentSecret, "agent_version": version,
 	}, &response, false)
+	if err == nil && strings.TrimSpace(response.Agent.CompanyName) == "" {
+		response.Agent.CompanyName = companyNameValue(response.Company)
+		if response.Agent.CompanyName == "" { response.Agent.CompanyName = companyNameValue(response.Data) }
+	}
 	return response.Agent, err
 }
 
