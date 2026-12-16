@@ -72,51 +72,21 @@ func main() {
 	go tray.Run(states, openLogin, changePassword, reconfigureCompany, quitAgent)
 	states <- tray.State{Mode: tray.Pending, Message: "A preparar o registo ZTNA…"}
 
-	idSync, err := ensureConfiguredIdSync()
-	if err != nil {
-		message := "O IdSync não foi configurado. Abra novamente o agente para concluir a configuração."
-		log.Printf("ZTNA IdSync setup failed: %v", err)
-		states <- tray.State{Mode: tray.Disconnected, Message: message}
-		select {
-		case <-quitAgent:
-			return
-		case <-ctx.Done():
-			return
-		}
+	companies, companyErr := loadRegisteredCompanies()
+	if companyErr != nil {
+		log.Printf("ZTNA company registry load failed: %v", companyErr)
+		states <- tray.State{Mode: tray.Disconnected, Message: "Não foi possível ler as empresas registadas.", OpenAvailable: true}
+		companies = nil
 	}
-	agentKey, agentSecret := bootstrap.AgentIdentity()
-	// An administrator can permanently remove this agent in the Portal. Only an
-	// explicit 401/404 clears its local credentials; network failures never do.
-	agentKey, agentSecret = recoverDeletedEnrollment(ctx, baseURL, agentKey, agentSecret)
-	if agentKey == "" || agentSecret == "" {
-		hostname, _ := os.Hostname()
-		for {
-			identity, enrollmentErr := controlplane.EnrollWindowsAgent(ctx, baseURL, idSync, hostname, os.Getenv("USERNAME"), version)
-			if enrollmentErr == nil {
-				if err := bootstrap.SaveAgentIdentity(identity.AgentKey, identity.AgentSecret); err != nil {
-					log.Printf("warning: could not persist Windows agent identity: %v", err)
-				}
-				agentKey, agentSecret = identity.AgentKey, identity.AgentSecret
-				log.Printf("Agente Windows registado (estado: %s). Aguarda associação a uma gateway no Portal.", identity.Status)
-				break
-			}
-
-			message := "Não foi possível registar o agente no Portal. Será tentado novamente em um minuto."
-			log.Printf("ZTNA Windows enrollment failed: %v", enrollmentErr)
-			states <- tray.State{Mode: tray.Disconnected, Message: message}
-			select {
-			case <-quitAgent:
-				return
-			case <-ctx.Done():
-				return
-			case <-time.After(time.Minute):
-			}
-		}
-	}
-
-	client, err := controlplane.NewUserClient(baseURL, agentKey, agentSecret)
-	if err != nil {
-		log.Fatal(err)
+	companies, _ = refreshRegisteredCompanies(ctx, baseURL, companies, version)
+	var idSync string
+	var agentKey, agentSecret string
+	var client *controlplane.UserClient
+	activeCompanyIndex := -1
+	if len(companies) == 0 {
+		states <- tray.State{Mode: tray.Pending, Message: "Registe uma empresa para começar.", OpenAvailable: true}
+	} else {
+		states <- tray.State{Mode: tray.Pending, Message: "Escolha a empresa no agente iWebIT ZTNA.", OpenAvailable: true}
 	}
 	runtimeLogs := logbuffer.New(runtimeLogPath())
 	record := func(severity, eventType, message string) {
