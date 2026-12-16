@@ -792,9 +792,12 @@ func newWebWindow(title string, width, height int) (window webview2.WebView) {
 		root = os.TempDir()
 	}
 	slug := strings.NewReplacer("\\", "_", "/", "_", ":", "_", " ", "_").Replace(strings.ToLower(title))
-	dataPath := filepath.Join(root, "iWebIT", "ZTNA", "WebView2", slug)
+	// Bump the profile namespace so corrupted profiles from older builds can
+	// never keep the new console on a black page. Old profiles are left intact
+	// and can be removed later by the normal Windows cleanup process.
+	dataPath := filepath.Join(root, "iWebIT", "ZTNA", "WebView2", "v2", slug)
 	if err := os.MkdirAll(dataPath, 0755); err != nil {
-		fallbackRoot := filepath.Join(os.TempDir(), "iWebIT", "ZTNA", "WebView2")
+		fallbackRoot := filepath.Join(os.TempDir(), "iWebIT", "ZTNA", "WebView2", "v2")
 		dataPath = filepath.Join(fallbackRoot, slug)
 		if fallbackErr := os.MkdirAll(dataPath, 0700); fallbackErr != nil {
 			log.Printf("WebView2 profile directory unavailable: %v", fallbackErr)
