@@ -1,2 +1,2 @@
-version=v0.1.63
-Refresh ZTNA logos, tray states and Windows application icon assets.
+version=v0.1.64
+Publish the corrected Windows ZTNA agent MSI with persistent tray state, branded WebView icon and safe tunnel shutdown handling.
