@@ -145,8 +145,7 @@ func runGatewayOnce(ctx context.Context, options GatewayOptions) error {
 			_ = writeCommand(relayCommand{Type: "open_result", StreamID: command.StreamID, Error: "application_not_allowed"})
 			continue
 		}
-		targetAddress := applicationTargetAddress(application.Hostname, application.Port)
-		target, dialErr := net.DialTimeout("tcp", targetAddress, 10*time.Second)
+		target, targetAddress, dialErr := dialApplicationTarget(application.Hostname, application.Port)
 		if dialErr != nil {
 			// Preserve a safe, actionable diagnostic. The client must know which
 			// configured destination failed; otherwise every RDP error looks like
@@ -222,6 +221,46 @@ func number(value any) (int, bool) {
 }
 
 var _ = errors.New
+
+func dialApplicationTarget(hostname string, port int) (net.Conn, string, error) {
+	address := applicationTargetAddress(hostname, port)
+	host, service, err := net.SplitHostPort(address)
+	if err != nil {
+		return nil, address, errors.New("invalid application target")
+	}
+	if strings.EqualFold(host, "localhost") || strings.EqualFold(host, "ip6-localhost") {
+		return nil, address, errors.New("loopback application targets are not allowed")
+	}
+	if literal := net.ParseIP(host); literal != nil {
+		if deniedTargetIP(literal) {
+			return nil, address, errors.New("restricted application target")
+		}
+		connection, dialErr := net.DialTimeout("tcp", net.JoinHostPort(literal.String(), service), 10*time.Second)
+		return connection, address, dialErr
+	}
+	ips, lookupErr := net.LookupIP(host)
+	if lookupErr != nil {
+		return nil, address, lookupErr
+	}
+	for _, ip := range ips {
+		if deniedTargetIP(ip) {
+			continue
+		}
+		connection, dialErr := net.DialTimeout("tcp", net.JoinHostPort(ip.String(), service), 10*time.Second)
+		if dialErr == nil {
+			return connection, address, nil
+		}
+	}
+	return nil, address, errors.New("all resolved application targets are restricted or unavailable")
+}
+
+func deniedTargetIP(ip net.IP) bool {
+	if ip == nil || ip.IsLoopback() || ip.IsUnspecified() || ip.IsMulticast() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() {
+		return true
+	}
+	v4 := ip.To4()
+	return v4 != nil && (v4.Equal(net.IPv4(169, 254, 169, 254)) || v4.Equal(net.IPv4(100, 100, 100, 200)))
+}
 
 func applicationTargetAddress(hostname string, port int) string {
 	hostname = strings.TrimSpace(hostname)
