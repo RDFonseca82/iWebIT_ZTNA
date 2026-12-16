@@ -1,2 +1,2 @@
-version=v0.1.51
-Move Terminar sessão fully outside the WebView2 RPC callback and defer the UI action.
+version=v0.1.52
+Add multi-company selection, per-user IdSync registry, WebView2 icon and safe close cancellation.
