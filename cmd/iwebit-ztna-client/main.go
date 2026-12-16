@@ -341,44 +341,19 @@ func main() {
 		case <-openExisting:
 			handleOpen()
 		case <-reconfigureCompany:
-			if activeTunnels != nil {
-				activeTunnels.Close()
-				activeTunnels = nil
-			}
-			activeEndpoints = nil
-			sessionActive = false
-			_ = client.Logout(context.Background())
-			if err := prepareCompanyReconfiguration(); err != nil {
-				log.Printf("company reconfiguration preparation failed: %v", err)
-				states <- tray.State{Mode: tray.Disconnected, Message: "Não foi possível limpar a configuração da empresa.", LoginAvailable: false}
+			_, newIdSync, selectionErr := selectCompany(companies)
+			if selectionErr != nil || strings.TrimSpace(newIdSync) == "" {
 				continue
 			}
-			idSync, err = ensureConfiguredIdSync()
-			if err != nil {
-				log.Printf("company reconfiguration IdSync collection failed: %v", err)
-				states <- tray.State{Mode: tray.Disconnected, Message: "O novo IdSync não foi configurado.", LoginAvailable: false}
-				continue
-			}
-			hostname, _ := os.Hostname()
-			identity, enrollmentErr := controlplane.EnrollWindowsAgent(ctx, baseURL, idSync, hostname, os.Getenv("USERNAME"), version)
+			company, enrollmentErr := registerCompanyEnrollment(ctx, baseURL, strings.TrimSpace(newIdSync), version)
 			if enrollmentErr != nil {
-				log.Printf("company reconfiguration enrollment failed: %v", enrollmentErr)
-				states <- tray.State{Mode: tray.Disconnected, Message: "Não foi possível registar o agente na nova empresa.", LoginAvailable: false}
+				record("error", "agent.company_registration_failed", enrollmentErr.Error())
+				go showNativeError("Registo da empresa", "Não foi possível registar o IdSync.\n\n"+enrollmentErr.Error())
 				continue
 			}
-			if err := bootstrap.SaveAgentIdentity(identity.AgentKey, identity.AgentSecret); err != nil {
-				log.Printf("warning: could not persist reconfigured Windows agent identity: %v", err)
-			}
-			agentKey, agentSecret = identity.AgentKey, identity.AgentSecret
-			client, err = controlplane.NewUserClient(baseURL, agentKey, agentSecret)
-			if err != nil {
-				log.Printf("company reconfiguration client failed: %v", err)
-				states <- tray.State{Mode: tray.Disconnected, Message: "O agente foi registado, mas não foi possível iniciar a ligação.", LoginAvailable: false}
-				continue
-			}
-			record("info", "agent.company_reconfigured", "Agente ZTNA registado numa nova empresa por ação do utilizador")
-			states <- tray.State{Mode: tray.Pending, Message: "Agente registado. Aguarda associação a uma gateway.", LoginAvailable: false}
-			log.Printf("ZTNA agent reconfigured for a new company; status=%s", identity.Status)
+			companies, _ = bootstrap.UpsertCompany(company)
+			record("info", "agent.company_registered", "Nova empresa ZTNA registada neste computador")
+			states <- tray.State{Mode: tray.Pending, Message: "Empresa registada. Aguarda associação a uma gateway.", OpenAvailable: true}
 			refreshStatus()
 		case <-changePassword:
 			if !sessionActive {
