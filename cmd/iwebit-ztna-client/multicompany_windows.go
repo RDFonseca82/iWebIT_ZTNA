@@ -66,6 +66,10 @@ func refreshRegisteredCompanies(ctx context.Context, baseURL string, companies [
         if strings.TrimSpace(status.CompanyName) != "" {
             companies[i].CompanyName = strings.TrimSpace(status.CompanyName)
         }
+        legacyName := "Empresa " + strings.TrimSpace(companies[i].IdSync)
+        if strings.EqualFold(strings.TrimSpace(companies[i].CompanyName), legacyName) {
+            companies[i].CompanyName = ""
+        }
         companies[i].LoginAvailable = status.LoginAvailable && status.Status == "active" && companies[i].GatewayName != ""
         companies[i].Message = status.Message
         if companies[i].CompanyName == "" {
