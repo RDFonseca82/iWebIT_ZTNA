@@ -265,9 +265,6 @@ func displayCompanyName(company bootstrap.CompanyRegistration) string {
 func companySelectionItems(companies []bootstrap.CompanyRegistration) []companySelectionItem {
 	items := make([]companySelectionItem, 0, len(companies))
 	for index, company := range companies {
-		if !company.LoginAvailable || strings.TrimSpace(company.GatewayName) == "" {
-			continue
-		}
 		name := displayCompanyName(company)
 		items = append(items, companySelectionItem{
 			Index: index, Name: name, IdSync: company.IdSync,
@@ -303,6 +300,7 @@ func selectCompany(ctx context.Context, baseURL string, companies []bootstrap.Co
 	}
 	completed := make(chan choice, 1)
 	var once sync.Once
+	var registering atomic.Bool
 	var windowClosed atomic.Bool
 	refreshStop := make(chan struct{})
 	defer func() {
@@ -335,7 +333,40 @@ func selectCompany(ctx context.Context, baseURL string, companies []bootstrap.Co
 		if idSync == "" {
 			return false, errors.New("introduza o IdSync da empresa")
 		}
-		go finish(choice{idSync: idSync})
+		if !registering.CompareAndSwap(false, true) {
+			return false, errors.New("já existe um registo em curso")
+		}
+		window.Dispatch(func() {
+			window.Eval("document.getElementById('hint').textContent=" + jsQuote("A registar o IdSync "+idSync+"…"))
+		})
+		go func() {
+			company, err := registerCompanyEnrollment(ctx, baseURL, idSync, agentVersion)
+			if err == nil {
+				var upsertErr error
+				companiesMu.Lock()
+				currentCompanies, upsertErr = bootstrap.UpsertCompany(company)
+				companiesMu.Unlock()
+				if upsertErr != nil {
+					err = upsertErr
+				}
+			}
+			if windowClosed.Load() {
+				return
+			}
+			registering.Store(false)
+			if err != nil {
+				window.Dispatch(func() {
+					window.Eval("document.getElementById('hint').textContent=" + jsQuote("Não foi possível registar: "+err.Error()))
+				})
+				return
+			}
+			page := companySelectionHTML(buildItems())
+			window.Dispatch(func() {
+				if !windowClosed.Load() {
+					window.SetHtml(page)
+				}
+			})
+		}()
 		return true, nil
 	}); err != nil {
 		return -1, "", err
@@ -457,9 +488,20 @@ func bindAgentUpdateActions(window webview2.WebView) error {
 	})
 }
 
-func companySelectionHTML(items []companySelectionItem) string {
+func companySelectionHTMLLegacy(items []companySelectionItem) string {
 	payload, _ := json.Marshal(items)
 	template := `<main class="app"><header><div class="brand"><span class="mark">i</span><span>iWebIT <b>ZTNA</b></span></div><button class="secondary compact" onclick="cancelCompanySelection()">Fechar</button></header><section class="hero"><div class="status success"></div><div><span class="eyebrow">ACESSO MULTIEMPRESA</span><h1>Escolha a empresa</h1><p>Selecione uma empresa com gateway ativa. As restantes ficam protegidas até serem associadas no Portal.</p></div></section><div class="version" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:20px 0 4px;padding:12px 14px;border:1px solid rgba(160,190,230,.16);border-radius:10px;background:rgba(7,28,54,.42)"><span>Versão do agente: <strong id="agent-current"></strong></span><span id="agent-latest" style="color:#9fb6d5"></span><button id="agent-update" style="display:none;padding:7px 12px" onclick="updateAgentNow()">Atualizar</button></div><section><div class="section-title"><h2>Empresas disponíveis</h2><span id="hint"></span></div><div id="companies" class="cards"></div><div class="register" style="margin-top:36px;padding:24px 0 0;border-top:1px solid rgba(160,190,230,.16)"><h2>Registar novo agente</h2><p>Adicione outro IdSync a este computador. O administrador terá de associar o agente a uma gateway antes do login.</p><div class="register-row" style="display:flex;gap:12px;align-items:center"><input id="idsync" placeholder="IdSync da empresa"><button onclick="registerNew()">Registar Agente</button></div></div></section></main><script>const items=%s;const agentVersion=%q;document.getElementById('agent-current').textContent=agentVersion;const root=document.getElementById('companies');const hint=document.getElementById('hint');if(!items.length){hint.textContent='Nenhuma gateway ativa';root.innerHTML='<div class="card"><div class="card-body"><h3>Ainda não existem empresas disponíveis</h3><p>Registe um IdSync ou aguarde a associação de uma gateway pelo administrador.</p></div></div>'}else{items.forEach(item=>{const card=document.createElement('article');card.className='card';card.innerHTML='<div class="card-icon">◉</div><div class="card-body"><h3></h3><p></p></div><button>Entrar</button>';card.querySelector('h3').textContent=item.name;card.querySelector('p').textContent='Gateway: '+item.gateway_name;card.querySelector('button').onclick=()=>{card.querySelector('button').disabled=true;chooseCompany(item.index)};root.appendChild(card)})}async function loadAgentUpdate(){try{const info=await checkAgentUpdate();const latest=document.getElementById('agent-latest');const button=document.getElementById('agent-update');if(info.latest_version&&info.latest_version!==info.current_version){latest.textContent='Nova versão disponível: '+info.latest_version;button.style.display='inline-block'}else{latest.textContent=info.message||'Atualizado';}}catch(e){document.getElementById('agent-latest').textContent='Não foi possível verificar atualizações'}}function updateAgentNow(){const button=document.getElementById('agent-update');button.disabled=true;button.textContent='A atualizar…';updateAgent().catch(()=>{button.disabled=false;button.textContent='Tentar novamente'})}loadAgentUpdate();function registerNew(){const input=document.getElementById('idsync');const value=input.value.trim();if(!value){input.focus();return}registerCompany(value)}</script>`
+	return webPage("iWebIT ZTNA", fmt.Sprintf(template, string(payload), agentVersionValue))
+}
+
+func jsQuote(value string) string {
+	encoded, _ := json.Marshal(value)
+	return string(encoded)
+}
+
+func companySelectionHTML(items []companySelectionItem) string {
+	payload, _ := json.Marshal(items)
+	template := `<main class="app"><header><div class="brand"><span class="mark">i</span><span>iWebIT <b>ZTNA</b></span></div><button class="secondary compact" onclick="cancelCompanySelection()">Fechar</button></header><section class="hero"><div class="status success"></div><div><span class="eyebrow">ACESSO MULTIEMPRESA</span><h1>Escolha a empresa</h1><p>Selecione uma empresa ativa. Os registos pendentes ficam nesta janela até o administrador associar uma gateway.</p></div></section><div class="version" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:20px 0 4px;padding:12px 14px;border:1px solid rgba(160,190,230,.16);border-radius:10px;background:rgba(7,28,54,.42)"><span>Versão do agente: <strong id="agent-current"></strong></span><span id="agent-latest" style="color:#9fb6d5"></span><button id="agent-update" style="display:none;padding:7px 12px" onclick="updateAgentNow()">Atualizar</button></div><section><div class="section-title"><h2>Empresas registadas</h2><span id="hint"></span></div><div id="companies" class="cards"></div><div class="register" style="margin-top:36px;padding:24px 0 0;border-top:1px solid rgba(160,190,230,.16)"><h2>Registar novo agente</h2><p>Adicione outro IdSync a este computador. A empresa fica pendente até ser associada a uma gateway.</p><div class="register-row" style="display:flex;gap:12px;align-items:center"><input id="idsync" placeholder="IdSync da empresa"><button onclick="registerNew()">Registar Agente</button></div></div></section></main><script>const items=%s;const agentVersion=%q;document.getElementById('agent-current').textContent=agentVersion;const root=document.getElementById('companies');const hint=document.getElementById('hint');function paint(list){root.innerHTML='';if(!list.length){hint.textContent='Nenhuma empresa registada';root.innerHTML='<div class="card"><div class="card-body"><h3>Registe um novo agente abaixo</h3><p>Depois da associação da gateway, a empresa ficará disponível para login.</p></div></div>';return}hint.textContent='';list.forEach(item=>{const ready=item.status==='active'&&item.gateway_name;const card=document.createElement('article');card.className='card';card.innerHTML='<div class="card-icon">'+(ready?'◉':'◌')+'</div><div class="card-body"><h3></h3><p></p></div><button></button>';card.querySelector('h3').textContent=item.name;card.querySelector('p').textContent=ready?'Gateway: '+item.gateway_name:'A aguardar atribuição da gateway · IdSync: '+item.id_sync;const button=card.querySelector('button');button.textContent=ready?'Entrar':'A aguardar gateway';button.disabled=!ready;if(ready){button.onclick=()=>{button.disabled=true;chooseCompany(item.index)}}root.appendChild(card)})}paint(items);async function loadAgentUpdate(){try{const info=await checkAgentUpdate();const latest=document.getElementById('agent-latest');const button=document.getElementById('agent-update');if(info.latest_version&&info.latest_version!==info.current_version){latest.textContent='Nova versão disponível: '+info.latest_version;button.style.display='inline-block'}else{latest.textContent=info.message||'Atualizado';}}catch(e){document.getElementById('agent-latest').textContent='Não foi possível verificar atualizações'}}function updateAgentNow(){const button=document.getElementById('agent-update');button.disabled=true;button.textContent='A atualizar…';updateAgent().catch(()=>{button.disabled=false;button.textContent='Tentar novamente'})}loadAgentUpdate();function registerNew(){const input=document.getElementById('idsync');const value=input.value.trim();if(!value){input.focus();return}registerCompany(value)}</script>`
 	return webPage("iWebIT ZTNA", fmt.Sprintf(template, string(payload), agentVersionValue))
 }
 
