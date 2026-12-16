@@ -16,6 +16,7 @@ type State struct {
 	Mode           Mode
 	Message        string
 	LoginAvailable bool
+	OpenAvailable  bool
 }
 
 func Run(_ <-chan State, _ chan<- struct{}, _ chan<- struct{}, _ chan<- struct{}, _ chan<- struct{}) {}
