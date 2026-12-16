@@ -37,6 +37,8 @@ func selectCompany([]bootstrap.CompanyRegistration) (int, string, error) {
 
 func discardReusableCompanyWindow() {}
 
+func setCompanySwitchHandler(func(int) (string, *controlplane.UserClient, error)) {}
+
 
 // The desktop client is Windows-only.  Keep the shared control flow buildable
 // for Linux tooling without attempting to render a local graphical dialog.
