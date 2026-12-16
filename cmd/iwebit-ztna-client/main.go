@@ -82,6 +82,7 @@ func main() {
 	var idSync string
 	var agentKey, agentSecret string
 	var client *controlplane.UserClient
+	var err error
 	activeCompanyIndex := -1
 	if len(companies) == 0 {
 		states <- tray.State{Mode: tray.Pending, Message: "Registe uma empresa para começar.", OpenAvailable: true}
