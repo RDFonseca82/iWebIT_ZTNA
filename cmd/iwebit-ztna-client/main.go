@@ -114,10 +114,23 @@ func main() {
 	lastState := tray.State{Mode: tray.Inactive, Message: "A verificar o estado ZTNA…"}
 
 	refreshStatus := func() {
+		if client == nil {
+			var anyReady bool
+			companies, anyReady = refreshRegisteredCompanies(ctx, baseURL, companies, version)
+			loginAvailable = anyReady
+			message := "Escolha a empresa no agente iWebIT ZTNA."
+			if len(companies) == 0 {
+				message = "Registe uma empresa para começar."
+			}
+			state := tray.State{Mode: tray.Pending, Message: message, LoginAvailable: anyReady, OpenAvailable: true}
+			states <- state
+			lastState = state
+			return
+		}
 		status, heartbeatErr := client.Heartbeat(ctx, version)
 		if heartbeatErr != nil {
-			message := "Não foi possível confirmar o estado do agente. Será tentado novamente."
-			state := tray.State{Mode: tray.Disconnected, Message: message}
+			message := "Não foi possível confirmar o estado da empresa selecionada. Será tentado novamente."
+			state := tray.State{Mode: tray.Disconnected, Message: message, OpenAvailable: true}
 			states <- state
 			if lastState.Mode != state.Mode || lastState.Message != state.Message {
 				record("warning", "agent.heartbeat_failed", heartbeatErr.Error())
@@ -127,8 +140,18 @@ func main() {
 			loginAvailable = false
 			return
 		}
-
-		state := tray.State{Mode: tray.Pending, Message: status.Message, LoginAvailable: status.LoginAvailable}
+		if activeCompanyIndex >= 0 && activeCompanyIndex < len(companies) {
+			companies[activeCompanyIndex].Status = status.Status
+			companies[activeCompanyIndex].GatewayName = status.GatewayName
+			companies[activeCompanyIndex].Message = status.Message
+			companies[activeCompanyIndex].LoginAvailable = status.LoginAvailable && status.Status == "active" && strings.TrimSpace(status.GatewayName) != ""
+			companies[activeCompanyIndex].LastCheckedAt = bootstrap.CompanyCheckedNow()
+			if strings.TrimSpace(status.CompanyName) != "" {
+				companies[activeCompanyIndex].CompanyName = status.CompanyName
+			}
+			_ = bootstrap.SaveCompanies(companies)
+		}
+		state := tray.State{Mode: tray.Pending, Message: status.Message, LoginAvailable: status.LoginAvailable, OpenAvailable: true}
 		if status.GatewayName != "" {
 			activeGatewayName = status.GatewayName
 		}
@@ -166,8 +189,8 @@ func main() {
 	}
 
 	refreshStatus()
-	if !loginAvailable {
-		go showNativeNotice("iWebIT ZTNA", lastState.Message+"\n\nO agente continuará ativo junto ao relógio e avisará quando a gateway estiver pronta.")
+	if len(companies) == 0 {
+		go showNativeNotice("iWebIT ZTNA", "Registe uma empresa no agente para começar.")
 	}
 
 	handleOpen := func() {
@@ -182,16 +205,45 @@ func main() {
 					activeTunnels = nil
 				}
 				activeEndpoints = nil
-				states <- tray.State{Mode: tray.Inactive, Message: "Sessão terminada. Pode iniciar sessão novamente.", LoginAvailable: true}
+				states <- tray.State{Mode: tray.Inactive, Message: "Sessão terminada. Pode iniciar sessão novamente.", LoginAvailable: true, OpenAvailable: true}
 				record("info", "agent.session_terminated", "Sessão ZTNA terminada pelo utilizador")
 			})
 			lastWindowClosedAt = time.Now()
 			return
 		}
+		selectedIndex, newIdSync, selectionErr := selectCompany(companies)
+		if selectionErr != nil {
+			return
+		}
+		if strings.TrimSpace(newIdSync) != "" {
+			company, enrollmentErr := registerCompanyEnrollment(ctx, baseURL, strings.TrimSpace(newIdSync), version)
+			if enrollmentErr != nil {
+				record("error", "agent.company_registration_failed", enrollmentErr.Error())
+				go showNativeError("Registo da empresa", "Não foi possível registar o IdSync.\n\n"+enrollmentErr.Error())
+				return
+			}
+			companies, _ = bootstrap.UpsertCompany(company)
+			states <- tray.State{Mode: tray.Pending, Message: "Empresa registada. Aguarda associação a uma gateway.", OpenAvailable: true}
+			refreshStatus()
+			return
+		}
+		if selectedIndex < 0 || selectedIndex >= len(companies) {
+			return
+		}
+		activeCompanyIndex = selectedIndex
+		selectedCompany := companies[selectedIndex]
+		idSync = selectedCompany.IdSync
+		agentKey, agentSecret = selectedCompany.AgentKey, selectedCompany.AgentSecret
+		client, err = controlplane.NewUserClient(baseURL, agentKey, agentSecret)
+		if err != nil {
+			go showNativeError("iWebIT ZTNA", "Não foi possível preparar a empresa selecionada.")
+			return
+		}
+		loginAvailable = selectedCompany.LoginAvailable
+		activeGatewayName = selectedCompany.GatewayName
+		refreshStatus()
 		if !loginAvailable {
-			message := "O agente não está ativo ou não tem gateway definida. Contacte o administrador."
-			states <- tray.State{Mode: tray.Pending, Message: message}
-			go showNativeNotice("iWebIT ZTNA", message)
+			go showNativeNotice("iWebIT ZTNA", "Esta empresa ainda não está ativa ou não tem uma gateway associada.")
 			return
 		}
 		if err := authenticateUser(ctx, client, idSync, record, func(session controlplane.UserSession) (string, []tunnel.Endpoint, error) {
