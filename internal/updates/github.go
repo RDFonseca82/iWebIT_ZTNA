@@ -47,6 +47,80 @@ type asset struct {
 	BrowserDownloadURL string `json:"browser_download_url"`
 }
 
+type ClientUpdateInfo struct {
+	CurrentVersion string
+	LatestVersion  string
+	Available      bool
+	AssetURL       string
+}
+
+func (m *Manager) WindowsClientUpdateInfo(ctx context.Context) (ClientUpdateInfo, error) {
+	info := ClientUpdateInfo{CurrentVersion: m.config.Version}
+	if m.config.Repository == "" || m.config.Version == "dev" {
+		return info, errors.New("a versão ou o repositório do agente não está definido")
+	}
+	latest, err := m.latestRelease(ctx)
+	if err != nil {
+		return info, err
+	}
+	info.LatestVersion = latest.TagName
+	info.Available = strings.TrimPrefix(latest.TagName, "v") != strings.TrimPrefix(m.config.Version, "v")
+	for _, candidate := range latest.Assets {
+		if candidate.Name == "iwebit-ztna_windows_amd64.zip" {
+			info.AssetURL = candidate.BrowserDownloadURL
+			break
+		}
+	}
+	if info.Available && info.AssetURL == "" {
+		return info, errors.New("a release mais recente não contém o pacote Windows")
+	}
+	return info, nil
+}
+
+func (m *Manager) InstallWindowsClient(ctx context.Context) (bool, error) {
+	info, err := m.WindowsClientUpdateInfo(ctx)
+	if err != nil {
+		return false, err
+	}
+	if !info.Available {
+		return false, nil
+	}
+	latest, err := m.latestRelease(ctx)
+	if err != nil {
+		return false, err
+	}
+	archiveAsset, checksumAsset, err := selectWindowsAssets(latest.Assets)
+	if err != nil {
+		return false, err
+	}
+	archivePath, err := m.download(ctx, archiveAsset)
+	if err != nil {
+		return false, err
+	}
+	defer os.Remove(archivePath)
+	checksumsPath, err := m.download(ctx, checksumAsset)
+	if err != nil {
+		return false, err
+	}
+	defer os.Remove(checksumsPath)
+	expected, err := checksumFor(checksumsPath, filepath.Base(archiveAsset.Name))
+	if err != nil || !verifySHA256(archivePath, expected) {
+		return false, errors.New("o checksum da atualização Windows não corresponde à release")
+	}
+	executable, err := os.Executable()
+	if err != nil {
+		return false, err
+	}
+	replacement, err := extractWindowsClient(archivePath, executable)
+	if err != nil {
+		return false, err
+	}
+	if err := scheduleWindowsRestart(executable, replacement); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
 func New(cfg Config) *Manager {
 	if cfg.Interval <= 0 {
 		cfg.Interval = 6 * time.Hour
