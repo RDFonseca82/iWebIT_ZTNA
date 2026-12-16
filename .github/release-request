@@ -1,2 +1,2 @@
-version=v0.1.66
-Fix black WebView2 windows with a compact embedded logo and queued HTML rendering.
+version=v0.1.67
+Use a software WebView2 compositor fallback and immediate loading document to prevent black windows.
