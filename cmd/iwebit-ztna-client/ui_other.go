@@ -8,6 +8,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/RDFonseca82/iWebIT_ZTNA/internal/bootstrap"
 	"github.com/RDFonseca82/iWebIT_ZTNA/internal/controlplane"
 	"github.com/RDFonseca82/iWebIT_ZTNA/internal/tunnel"
 )
@@ -29,6 +30,11 @@ func ensureConfiguredIdSync() (string, error) {
 }
 
 func showConnectionDashboard(string, []tunnel.Endpoint, sessionTermination) {}
+
+func selectCompany([]bootstrap.CompanyRegistration) (int, string, error) {
+	return -1, "", fmt.Errorf("a seleção de empresas só está disponível no agente Windows")
+}
+
 
 // The desktop client is Windows-only.  Keep the shared control flow buildable
 // for Linux tooling without attempting to render a local graphical dialog.
