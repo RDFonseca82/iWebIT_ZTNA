@@ -1,2 +1,2 @@
-version=v0.1.70
-Keep IdSync enrollment and pending gateway status inside the single company selector window.
+version=v0.1.71
+Avoid dispatching UI work inside the WebView callback during IdSync enrollment.
