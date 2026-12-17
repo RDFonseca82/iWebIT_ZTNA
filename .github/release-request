@@ -1,2 +1,2 @@
-version=v0.1.74
-Show a gateway-neutral tray status for multi-gateway agents.
+version=v0.1.75
+Launch per-machine MSI updates through an elevated Windows UAC flow.
