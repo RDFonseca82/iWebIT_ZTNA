@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util"
      >
   <Package
       Name="iWebIT ZTNA Agent"
@@ -13,6 +14,10 @@
     <Icon Id="ProductIcon" SourceFile="internal\tray\assets\iwebit-ztna.ico" />
     <Property Id="ARPPRODUCTICON" Value="ProductIcon" />
     <MajorUpgrade DowngradeErrorMessage="Já está instalada uma versão mais recente do iWebIT ZTNA Agent." />
+    <!-- A manual MSI upgrade must close the running tray process. Otherwise
+         the old process keeps the single-instance mutex and the new binary
+         appears to have failed to update even though the files were replaced. -->
+    <util:CloseApplication Id="CloseRunningAgent" Target="iwebit-ztna-client.exe" Description="O agente iWebIT ZTNA será reiniciado para concluir a atualização." RebootPrompt="no" />
     <MediaTemplate EmbedCab="yes" />
 
     <Property Id="IDSYNC" Secure="yes" />

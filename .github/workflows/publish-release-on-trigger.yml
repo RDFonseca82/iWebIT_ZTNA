@@ -82,8 +82,9 @@ jobs:
           go build -trimpath -ldflags "-s -w -H windowsgui -X main.version=$env:VERSION" -o dist/iwebit-ztna-client.exe ./cmd/iwebit-ztna-client
           dotnet tool install --global wix --version 4.0.6
           wix extension add -g WixToolset.UI.wixext/4.0.6
+          wix extension add -g WixToolset.Util.wixext/4.0.6
           $msiName = "iwebit-ztna_windows_amd64_$($env:VERSION).msi"
-          wix build -arch x64 -ext WixToolset.UI.wixext -d AgentExe="dist/iwebit-ztna-client.exe" -d ProductVersion="$productVersion" -o "dist/$msiName" packaging/windows/iWebIT.Ztna.wxs
+          wix build -arch x64 -ext WixToolset.UI.wixext -ext WixToolset.Util.wixext -d AgentExe="dist/iwebit-ztna-client.exe" -d ProductVersion="$productVersion" -o "dist/$msiName" packaging/windows/iWebIT.Ztna.wxs
           Copy-Item "dist/$msiName" "dist/iwebit-ztna_windows_amd64.msi"
       - uses: actions/upload-artifact@v4
         with:
