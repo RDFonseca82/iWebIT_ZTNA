@@ -1,2 +1,2 @@
-version=v0.1.78
+version=v0.1.79
 Launch per-machine MSI updates through an elevated Windows UAC flow.
