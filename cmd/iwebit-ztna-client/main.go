@@ -57,6 +57,9 @@ func main() {
 			log.Printf("fatal unhandled panic: %v\\n%s", recovered, debug.Stack())
 		}
 	}()
+	if executable, executableErr := os.Executable(); executableErr == nil {
+		log.Printf("agent started version=%s executable=%s", version, executable)
+	}
 
 	baseURL := "https://agent.iwebit.app/"
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

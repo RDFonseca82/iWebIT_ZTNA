@@ -369,7 +369,15 @@ func selectCompany(ctx context.Context, baseURL string, companies []bootstrap.Co
 		return -1, "", err
 	}
 	if err := window.Bind("cancelCompanySelection", func() error {
-		go finish(choice{err: errors.New("seleção de empresa cancelada")})
+		// Do not complete the channel and then dispatch against the same window:
+		// the caller would destroy the WebView2 handle before the queued
+		// Terminate callback runs, leaving the selector stuck in "Não responde".
+		// Close asynchronously and let window.Run return through its normal path.
+		windowClosed.Store(true)
+		go func() {
+			time.Sleep(40 * time.Millisecond)
+			window.Dispatch(func() { window.Terminate() })
+		}()
 		return nil
 	}); err != nil {
 		return -1, "", err
