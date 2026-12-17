@@ -131,7 +131,12 @@ func (m *Manager) InstallWindowsClient(ctx context.Context) (bool, error) {
 		defer os.Remove(msiPath)
 		expectedMSI, checksumErr := checksumFor(checksumsPath, filepath.Base(candidate.Name))
 		if checksumErr != nil || !verifySHA256(msiPath, expectedMSI) { continue }
-		if startErr := exec.CommandContext(ctx, "msiexec.exe", "/i", msiPath, "/passive", "/norestart").Start(); startErr == nil {
+		// A per-machine MSI under Program Files requires elevation. Launch it
+		// through PowerShell RunAs so the Windows UAC prompt is shown instead of
+		// silently leaving the agent on the old version.
+		psPath := strings.ReplaceAll(msiPath, "'", "''")
+		psCommand := "Start-Process -FilePath 'msiexec.exe' -ArgumentList @('/i','" + psPath + "','/passive','/norestart') -Verb RunAs"
+		if startErr := exec.CommandContext(ctx, "powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", psCommand).Start(); startErr == nil {
 			return true, nil
 		}
 	}
