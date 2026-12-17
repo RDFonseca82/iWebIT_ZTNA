@@ -40,6 +40,11 @@
     <!-- Runs only from the interactive completion dialog. Silent deployments
          use the bootstrap PowerShell script and the Startup shortcut below. -->
     <CustomAction Id="LaunchAgentAfterInstall" FileRef="AgentExecutableFile" ExeCommand="" Execute="immediate" Return="asyncNoWait" />
+    <!-- During a major upgrade, run the installed binary in maintenance mode
+         before InstallFiles. This reliably terminates an older tray process
+         that would otherwise keep the single-instance mutex and make the new
+         executable appear not to have updated. -->
+    <CustomAction Id="StopRunningAgent" FileRef="AgentExecutableFile" ExeCommand="--stop-existing" Execute="immediate" Return="ignore" Impersonate="no" />
     <!-- This runs only for a real removal, not during a MajorUpgrade. It clears
          the interactive user's IdSync, enrollment credentials, session and logs. -->
     <CustomAction Id="ClearAgentUserState" FileRef="AgentExecutableFile" ExeCommand="--cleanup" Execute="immediate" Return="ignore" />
@@ -47,6 +52,7 @@
          logs folder and grants Builtin Users modify access only to that folder. -->
     <CustomAction Id="PrepareAgentRuntimeData" FileRef="AgentExecutableFile" ExeCommand="--prepare-runtime" Execute="deferred" Return="check" Impersonate="no" />
     <InstallExecuteSequence>
+      <Custom Action="StopRunningAgent" Before="InstallFiles" Condition='Installed AND NOT REMOVE~="ALL"' />
       <Custom Action="PrepareAgentRuntimeData" After="InstallFiles" Condition='NOT REMOVE~="ALL"' />
       <Custom Action="ClearAgentUserState" Before="RemoveFiles" Condition='REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE' />
     </InstallExecuteSequence>

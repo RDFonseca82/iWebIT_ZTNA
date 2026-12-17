@@ -28,6 +28,9 @@ var version = "dev"
 func main() {
 	if len(os.Args) == 2 {
 		switch os.Args[1] {
+		case "--stop-existing":
+			stopExistingAgentProcesses()
+			return
 		case "--cleanup":
 			if err := bootstrap.ClearLocalState(); err != nil {
 				log.Printf("cleanup of local ZTNA data failed: %v", err)

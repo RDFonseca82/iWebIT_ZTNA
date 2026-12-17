@@ -6,9 +6,24 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"os"
+	"os/exec"
+	"strconv"
 
 	"golang.org/x/sys/windows"
 )
+
+func stopExistingAgentProcesses() {
+	// This command is invoked by the MSI before InstallFiles during an upgrade.
+	// Exclude this maintenance process itself and terminate only older tray
+	// processes, otherwise the single-instance mutex would keep the old binary
+	// active after the installation completes.
+	selfPID := strconv.Itoa(os.Getpid())
+	script := "$self=" + selfPID + "; Get-Process -Name 'iwebit-ztna-client' -ErrorAction SilentlyContinue | Where-Object { $_.Id -ne $self } | Stop-Process -Force -ErrorAction SilentlyContinue"
+	command := exec.Command("powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", script)
+	command.SysProcAttr = &windows.SysProcAttr{HideWindow: true}
+	_ = command.Run()
+}
 
 const (
 	instanceMutexName = `Local\iWebIT.ZTNA.Client`
