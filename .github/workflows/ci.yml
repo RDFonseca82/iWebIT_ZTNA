@@ -62,4 +62,5 @@ jobs:
           go build -trimpath -ldflags "-H=windowsgui" -o dist/iwebit-ztna-client.exe ./cmd/iwebit-ztna-client
           dotnet tool install --global wix --version 4.0.6
           wix extension add -g WixToolset.UI.wixext/4.0.6
-          wix build -arch x64 -ext WixToolset.UI.wixext -d AgentExe="dist/iwebit-ztna-client.exe" -d ProductVersion="0.1.0" -o dist/iwebit-ztna_windows_amd64.msi packaging/windows/iWebIT.Ztna.wxs
+          wix extension add -g WixToolset.Util.wixext/4.0.6
+          wix build -arch x64 -ext WixToolset.UI.wixext -ext WixToolset.Util.wixext -d AgentExe="dist/iwebit-ztna-client.exe" -d ProductVersion="0.1.0" -o dist/iwebit-ztna_windows_amd64.msi packaging/windows/iWebIT.Ztna.wxs
