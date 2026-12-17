@@ -46,7 +46,26 @@ var (
 	webViewUser32         = windows.NewLazySystemDLL("user32.dll")
 	webViewLoadImageW     = webViewUser32.NewProc("LoadImageW")
 	webViewSendMessageW   = webViewUser32.NewProc("SendMessageW")
+	webViewPostMessageW   = webViewUser32.NewProc("PostMessageW")
 )
+
+const wmClose = 0x0010
+
+// closeWebWindowAsync posts WM_CLOSE to the native top-level window. It is
+// deliberately independent from WebView2.Dispatch: bound JavaScript callbacks
+// run on the WebView2 STA and queuing another COM callback from there can leave
+// the window in a permanent “Não responde” state.
+func closeWebWindowAsync(window webview2.WebView) {
+	if window == nil {
+		return
+	}
+	go func() {
+		hwnd := uintptr(window.Window())
+		if hwnd != 0 {
+			_, _, _ = webViewPostMessageW.Call(hwnd, wmClose, 0, 0)
+		}
+	}()
+}
 
 func initializeWebViewCOM() (func(), error) {
 	hr, _, _ := webViewCoInitializeEx.Call(0, coinitApartmentThreaded)
@@ -374,10 +393,7 @@ func selectCompany(ctx context.Context, baseURL string, companies []bootstrap.Co
 		// Terminate callback runs, leaving the selector stuck in "Não responde".
 		// Close asynchronously and let window.Run return through its normal path.
 		windowClosed.Store(true)
-		go func() {
-			time.Sleep(40 * time.Millisecond)
-			window.Dispatch(func() { window.Terminate() })
-		}()
+		closeWebWindowAsync(window)
 		return nil
 	}); err != nil {
 		return -1, "", err
